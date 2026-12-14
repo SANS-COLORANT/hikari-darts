@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>HIKARI DARTS</title>
+<!-- Écran d'attente de la borne : Chromium l'affiche tout de suite au démarrage (fichier local),
+     pendant que le serveur se lance, puis bascule sur la borne dès qu'elle répond. -->
+<style>
+  @font-face { font-family: 'Saira'; font-weight: 900; font-style: italic; src: url(fonts/saira-latin-900-italic.woff2) format('woff2'); }
+  @font-face { font-family: 'Saira Condensed'; font-weight: 600; src: url(fonts/saira-condensed-latin-600-normal.woff2) format('woff2'); }
+  html, body { margin: 0; height: 100%; background: #050716; color: #eef2ff; overflow: hidden; cursor: none; }
+  body { display: grid; place-items: center; }
+  .wrap { display: grid; justify-items: center; gap: 4vh; }
+  .ring { width: 22vh; height: 22vh; border-radius: 50%; position: relative;
+    box-shadow: 0 0 0 1.6vh #39e6ff, 0 0 6vh 1.6vh rgba(57, 230, 255, .35); animation: pulse 1.6s ease-in-out infinite; }
+  .ring::before { content: ''; position: absolute; inset: 4.5vh; border-radius: 50%;
+    box-shadow: 0 0 0 1.6vh #ff3da8, 0 0 4vh 1vh rgba(255, 61, 168, .35); }
+  .ring::after { content: ''; position: absolute; inset: 9.4vh; border-radius: 50%; background: #ffd23f; }
+  h1 { margin: 0; font: italic 900 9vh/1 'Saira', sans-serif; letter-spacing: .04em; }
+  p { margin: 0; font: 600 3.2vh/1 'Saira Condensed', sans-serif; letter-spacing: .3em; color: #8f9ad0; }
+  @keyframes pulse { 50% { transform: scale(.94); opacity: .8; } }
+  @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="ring"></div>
+  <h1>HIKARI DARTS</h1>
+  <p>DÉMARRAGE</p>
+</div>
+<script>
+  // l'adresse de la borne vient de kiosk.sh (?url=...), sinon localhost:8080
+  const target = new URLSearchParams(location.search).get('url') || 'http://localhost:8080/?kiosk=1';
+  const probe = new URL('/api/state', target).href;
+  async function check() {
+    try {
+      await fetch(probe, { mode: 'no-cors', cache: 'no-store' });   // réponse opaque : le serveur est là
+      location.replace(target);
+    } catch (e) {
+      setTimeout(check, 400);
+    }
+  }
+  check();
+</script>
+</body>
+</html>

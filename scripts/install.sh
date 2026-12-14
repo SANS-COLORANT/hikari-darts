@@ -28,34 +28,58 @@ BOOT=/boot/firmware; [ -d "$BOOT" ] || BOOT=/boot
 echo "== HIKARI DARTS : $APP_DIR pour $USER_NAME sur $MODEL"
 
 echo "== Paquets"
-# Au démarrage, PackageKit (notifications de mises à jour du bureau) prend le verrou d'apt
-# et se relance tout seul : on le désactive (inutile sur une borne sans clavier,
-# réactivable avec : sudo systemctl unmask packagekit) et on réessaie tant que le verrou est pris.
-systemctl mask --now packagekit.service 2>/dev/null || true
-pkill -x packagekitd 2>/dev/null || true
-for i in $(seq 1 30); do
-  if $APT update; then break; fi
-  [ "$i" -lt 30 ] || { echo "apt update impossible."; exit 1; }
-  echo "apt occupé ou pas de réseau, nouvel essai dans 10 s…"
+PKGS="python3 python3-venv python3-dev python3-aiohttp python3-lgpio python3-spidev gcc curl rfkill"
+[ "$KIOSK" = 1 ] && PKGS="$PKGS chromium"
+MISSING=""
+for p in $PKGS; do dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"; done
+has_dbus() { python3 -c 'import dbus_fast' 2>/dev/null || python3 -c 'import dbus_next' 2>/dev/null; }
+if [ -n "$MISSING" ] || ! has_dbus; then
+  # Au démarrage, PackageKit (notifications de mises à jour du bureau) prend le verrou d'apt
+  # et se relance tout seul : on le désactive (inutile sur une borne sans clavier,
+  # réactivable avec : sudo systemctl unmask packagekit) et on réessaie tant que le verrou est pris.
+  systemctl mask --now packagekit.service 2>/dev/null || true
   pkill -x packagekitd 2>/dev/null || true
-  sleep 10
-done
-$APT install -y python3 python3-venv python3-dev python3-aiohttp python3-lgpio python3-spidev gcc curl \
-  || $APT install -y python3 python3-venv python3-dev python3-pip gcc curl
-if [ "$KIOSK" = 1 ]; then $APT install -y chromium || $APT install -y chromium-browser || true; fi
+  for i in $(seq 1 30); do
+    if $APT update; then break; fi
+    [ "$i" -lt 30 ] || { echo "apt update impossible (pas d'internet ?)."; exit 1; }
+    echo "apt occupé ou pas de réseau, nouvel essai dans 10 s…"
+    pkill -x packagekitd 2>/dev/null || true
+    sleep 10
+  done
+  if [ -n "$MISSING" ]; then
+    $APT install -y $MISSING || $APT install -y python3 python3-venv python3-dev python3-pip gcc curl
+    if [ "$KIOSK" = 1 ] && ! command -v chromium >/dev/null; then $APT install -y chromium-browser || true; fi
+  fi
+  # Bluetooth de l'appli Android : bibliothèque D-Bus (paquet Debian, sinon pip plus bas)
+  has_dbus || $APT install -y python3-dbus-fast || $APT install -y python3-dbus-next || true
+else
+  echo "déjà installés"
+fi
 
 echo "== Environnement Python"
-# --clear : repart d'un environnement propre si une installation précédente a été interrompue.
+# On garde l'environnement s'il fonctionne ; sinon on le recrée (installation interrompue).
 # Pas de mise à jour de pip : celui de Raspberry Pi OS suffit, et sa mise à jour échoue sur un venv abîmé.
-PIP="$APP_DIR/.venv/bin/python -m pip"
-sudo -u "$USER_NAME" python3 -m venv --clear --system-site-packages "$APP_DIR/.venv"
+PY="$APP_DIR/.venv/bin/python"
+PIP="$PY -m pip"
+if ! sudo -u "$USER_NAME" "$PY" -m pip --version >/dev/null 2>&1; then
+  sudo -u "$USER_NAME" python3 -m venv --clear --system-site-packages "$APP_DIR/.venv"
+fi
 sudo -u "$USER_NAME" $PIP install -r "$APP_DIR/requirements.txt"
+if ! sudo -u "$USER_NAME" "$PY" -c 'import dbus_fast' 2>/dev/null && ! sudo -u "$USER_NAME" "$PY" -c 'import dbus_next' 2>/dev/null; then
+  sudo -u "$USER_NAME" $PIP install dbus-fast || echo "dbus-fast non installé : pas de Bluetooth pour l'appli"
+fi
 if [ "$LEDS" = 1 ]; then
   case "$MODEL" in
     *"Pi 5"*) echo "Pi 5 : rpi_ws281x ne le gère pas, mettez driver = spi dans [leds]" ;;
-    *) sudo -u "$USER_NAME" $PIP install rpi_ws281x || echo "rpi_ws281x non installé (driver = spi possible)" ;;
+    *) sudo -u "$USER_NAME" "$PY" -c 'import rpi_ws281x' 2>/dev/null \
+         || sudo -u "$USER_NAME" $PIP install rpi_ws281x || echo "rpi_ws281x non installé (driver = spi possible)" ;;
   esac
 fi
+
+echo "== Bluetooth (appli Android)"
+usermod -aG bluetooth "$USER_NAME" 2>/dev/null || true
+rfkill unblock bluetooth 2>/dev/null || true
+systemctl enable bluetooth 2>/dev/null || true
 
 echo "== Configuration"
 if [ ! -f "$APP_DIR/config/hardware.ini" ]; then
@@ -91,8 +115,9 @@ echo "== Service"
 cat > /etc/systemd/system/hikari.service <<UNIT
 [Unit]
 Description=HIKARI DARTS
-After=network-online.target sound.target
-Wants=network-online.target
+# pas d'attente du réseau : la borne n'en a pas besoin (Bluetooth, écran local), elle démarre tout de suite
+After=sound.target bluetooth.service
+Wants=bluetooth.service
 
 [Service]
 User=$USER_NAME
@@ -139,13 +164,32 @@ if [ "$HOTSPOT" = 1 ]; then
 Description=HIKARI DARTS - point d'accès Wi-Fi si aucun réseau connu
 After=NetworkManager.service
 [Service]
-Type=oneshot
+# simple (et non oneshot) : l'attente du Wi-Fi ne retarde pas la fin du démarrage
+Type=simple
 ExecStart=$APP_DIR/scripts/hotspot.sh
 [Install]
 WantedBy=multi-user.target
 UNIT
   systemctl daemon-reload
   systemctl enable hikari-hotspot
+fi
+
+echo "== Démarrage plus rapide"
+# cloud-init a fini son travail (premier démarrage) : inutile de le relancer à chaque allumage
+[ -d /etc/cloud ] && touch /etc/cloud/cloud-init.disabled
+# rien n'attend le réseau au démarrage, et pas de tâches de maintenance apt pendant les parties
+systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
+systemctl disable --now apt-daily.timer apt-daily-upgrade.timer man-db.timer 2>/dev/null || true
+CFG="$BOOT/config.txt"; CMD="$BOOT/cmdline.txt"
+if [ -f "$CFG" ]; then
+  grep -q '^boot_delay=' "$CFG" || echo 'boot_delay=0' >> "$CFG"
+  grep -q '^disable_splash=' "$CFG" || echo 'disable_splash=1' >> "$CFG"
+fi
+if [ -f "$CMD" ]; then
+  # démarrage silencieux (l'affichage du texte au démarrage ralentit le Pi)
+  for opt in quiet splash plymouth.ignore-serial-consoles; do
+    grep -qw -- "$opt" "$CMD" || sed -i "1 s/\$/ $opt/" "$CMD"
+  done
 fi
 
 echo

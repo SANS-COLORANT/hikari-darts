@@ -34,7 +34,14 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee ../build-android.log
+          # Maven Central refuse parfois les machines GitHub (erreur 429) : jusqu'à 3 essais espacés
+          for i in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee ../build-android.log; then exit 0; fi
+            grep -q "status code 429\|Could not resolve" ../build-android.log || exit 1
+            echo "Dépôt Maven saturé, nouvel essai dans $((i * 60)) s"
+            sleep $((i * 60))
+          done
+          exit 1
       - name: Déposer l'APK sur la branche apk
         if: always()
         run: |

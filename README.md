@@ -25,7 +25,8 @@ La lecture de la matrice et le format de configuration reprennent ceux de
 - **Limiteur de courant** des LED : la luminosité baisse toute seule si l'animation demanderait plus que
   votre alimentation.
 - **3 façons de jouer**, en même temps ou séparément :
-  1. écran du haut (HDMI) + tablette ou téléphone comme télécommande ;
+  1. écran du haut (HDMI) + téléphone ou tablette comme télécommande : appli Android en Bluetooth
+     (sans Wi-Fi), ou navigateur sur le même Wi-Fi ;
   2. écran du haut seul + boutons physiques (ou pavé numérique USB, ou la cible elle-même dans les menus) ;
   3. tablette seule : elle affiche l'écran de jeu complet et la manette.
 - **Profils joueurs** avec statistiques (PPD, MPR, awards), historique des parties.
@@ -43,10 +44,11 @@ La lecture de la matrice et le format de configuration reprennent ceux de
  │  session.py   tout l'état : écran affiché, menus, partie en cours │
  │  games/       règles des 14 jeux                                  │
  │  led/         moteur LED 40 i/s ──SPI GPIO 10──► ruban WS2812B    │
- └──────────────────────────── WebSocket ────────────────────────────┘
-          ▲                                         ▲
-  écran du haut : Chromium plein écran      tablette / téléphone : /remote
-  http://localhost:8080/                    http://hikari.local:8080/remote
+ └──────────── WebSocket ────────────────────── Bluetooth (bt/) ──────┘
+          ▲                     ▲                       ▲
+  écran du haut :        navigateur (Wi-Fi) :     appli Android (android/) :
+  Chromium plein écran   hikari.local:8080/remote  même interface, embarquée,
+  http://localhost:8080/                           liaison série Bluetooth
 ```
 
 Tout l'état vit sur le Raspberry. Les écrans ne font qu'afficher et envoyer des actions, c'est pour ça
@@ -189,6 +191,26 @@ Un préréglage « Extendart ED110 7*10 » de RaspyDarts est aussi dans `config/
 - Tablette seule (pas d'écran du haut) : ouvrez `/remote` ; l'écran de jeu complet s'affiche à gauche
   et la manette à droite. Les sons sortent alors de la tablette.
 
+### Appli Android (Bluetooth, sans Wi-Fi)
+
+L'appli contient la même interface que la télécommande web, mais elle parle à la borne en Bluetooth :
+ni Wi-Fi ni internet ne sont nécessaires, le téléphone garde sa connexion habituelle.
+
+1. Installez `hikari-darts.apk` sur le téléphone (autorisez l'installation depuis cette source).
+2. Ouvrez l'appli et acceptez « Appareils à proximité ».
+3. La première fois, elle cherche la cible : touchez **HIKARI DARTS** dans la liste.
+   Ensuite elle s'y reconnecte toute seule.
+
+- Pas besoin d'associer la borne dans les réglages Bluetooth du téléphone.
+- Retour Android = touche RETOUR de la borne. Volume du téléphone = sons de l'appli.
+- Changer de borne : écran « Connexion Bluetooth… » > CHOISIR UNE AUTRE CIBLE.
+- Sur la borne, le Bluetooth se règle dans `config/hardware.ini`, section `[bluetooth]`
+  (nom affiché, `enabled = non` pour le couper).
+- L'APK est compilé par GitHub à chaque modification (`.github/workflows/android.yml`) et déposé sur
+  la branche `apk` du dépôt. Pour le compiler soi-même : ouvrir `android/` dans Android Studio.
+- Les iPhone utilisent la télécommande web (Wi-Fi) : iOS ne laisse pas les applis utiliser ce type
+  de liaison Bluetooth (profil série).
+
 ### Règles des jeux lumière
 
 - **Cible flash** : une zone s'allume, touchez-la (simple 20, double 40, triple 50, bull 50 ; même numéro
@@ -283,6 +305,28 @@ Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', 
   et *Cible virtuelle à l'écran > Non*.
 - **La tablette ne se connecte pas** : même Wi-Fi que le Pi, ou mode `--hotspot`. Le QR code de l'écran
   d'accueil donne l'adresse.
+- **L'appli Android ne trouve pas la borne** : `journalctl -u hikari | grep -i bluetooth` doit afficher
+  « Bluetooth prêt ». Sinon : `sudo rfkill unblock bluetooth` puis `sudo systemctl restart hikari`.
+  Sur Android 11 et avant, la localisation du téléphone doit être allumée pour la recherche.
+- **Le Pi plante au démarrage (« Undefined instruction », « emergency.service »)** : alimentation trop
+  faible. Utilisez l'alimentation officielle 5,1 V / 2,5 A (micro-USB pour le Pi 3). En attendant,
+  `arm_freq=600` dans `config.txt` limite la consommation.
+
+## Mettre à jour
+
+1. Sur le PC, copiez la nouvelle version dans le dossier `hikari-darts` de la carte SD
+   (la partition qui s'ouvre sous Windows).
+2. Sur le Raspberry : `sudo bash /boot/firmware/hikari-darts/scripts/mettre-a-jour.sh`
+
+Vos réglages (`config/hardware.ini`) et données (`data/` : calibration, LED, profils, sons) sont gardés.
+Internet n'est nécessaire que si la nouvelle version demande un nouveau paquet.
+
+## Démarrage rapide de la borne
+
+L'installation règle le Raspberry pour qu'il démarre vite : la borne n'attend plus le réseau,
+cloud-init ne tourne qu'au premier démarrage, l'écran affiche tout de suite un écran d'attente
+pendant que le serveur se lance, et les tâches de maintenance d'apt sont coupées.
+Le plus gros gain reste une bonne alimentation, qui permet de retirer la limite `arm_freq=600`.
 
 ## Licence et crédits
 

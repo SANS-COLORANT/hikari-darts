@@ -1,0 +1,18 @@
+# environnement Python et caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# réglages et données propres à chaque borne
+config/hardware.ini
+data/*
+!data/sounds/
+data/sounds/*
+!data/sounds/.gitkeep
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml

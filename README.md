@@ -1,0 +1,292 @@
+# HIKARI DARTS
+
+Logiciel de borne de fléchettes pour Raspberry Pi, pensé pour une cible électronique transformée
+(Decathlon ED110 / ED310, matrice 7 × 10) avec des LED zone par zone derrière les segments.
+L'esprit est celui des bornes japonaises DARTSLIVE et Phoenix : grands chiffres, animations à chaque
+fléchette, awards (HAT TRICK, TON 80…) et des jeux où la cible elle-même s'allume pour montrer où viser.
+
+La lecture de la matrice et le format de configuration reprennent ceux de
+[RaspyDarts](https://github.com/rmdelcelier/RaspyDarts) : un `raspydarts.cfg` existant peut être importé.
+
+---
+
+## Ce que ça fait
+
+- **19 jeux** dans 4 familles :
+  - *Classiques* : 301, 501, 701 (entrée/sortie libre, double, master ; manches ; limite de tours),
+    Cricket, Cut-Throat, Count-Up
+  - *Jeux lumière* : Cricket lumière (numéros tirés au sort, montrés par la cible), Cible flash,
+    Cible mobile, Territoire, Chasse aux taupes, Mémoire, Roulette
+  - *Entraînement* : Half-It, Tour de l'horloge, Bull, Checkout (finish tiré au sort, chemin affiché sur la cible)
+  - *Party* : Killer, Shanghai
+- **LED zone par zone** : simple extérieur, triple, simple intérieur, double, anneau des numéros, bull et
+  double bull, pour les 20 secteurs (102 zones). Effets : flash du segment touché, onde, balayage,
+  feu d'artifice, animation par award, animations d'attente, croix directionnelle dans les menus.
+- **Limiteur de courant** des LED : la luminosité baisse toute seule si l'animation demanderait plus que
+  votre alimentation.
+- **3 façons de jouer**, en même temps ou séparément :
+  1. écran du haut (HDMI) + tablette ou téléphone comme télécommande ;
+  2. écran du haut seul + boutons physiques (ou pavé numérique USB, ou la cible elle-même dans les menus) ;
+  3. tablette seule : elle affiche l'écran de jeu complet et la manette.
+- **Profils joueurs** avec statistiques (PPD, MPR, awards), historique des parties.
+- **Sons** : vos fichiers enregistrés s'ils existent, sinon des sons synthétisés.
+- **Outils** : calibration de la matrice à l'écran, test de la cible, assistant LED (associer les LED
+  aux zones en touchant la cible virtuelle), test LED, import RaspyDarts.
+
+## Comment c'est construit
+
+```
+ cible (matrice 7×10) ──GPIO──┐
+ boutons ────────────GPIO──┐  │
+                           ▼  ▼
+ ┌──────────── Raspberry Pi : serveur Python (hikari/) ──────────────┐
+ │  session.py   tout l'état : écran affiché, menus, partie en cours │
+ │  games/       règles des 14 jeux                                  │
+ │  led/         moteur LED 40 i/s ──SPI GPIO 10──► ruban WS2812B    │
+ └──────────────────────────── WebSocket ────────────────────────────┘
+          ▲                                         ▲
+  écran du haut : Chromium plein écran      tablette / téléphone : /remote
+  http://localhost:8080/                    http://hikari.local:8080/remote
+```
+
+Tout l'état vit sur le Raspberry. Les écrans ne font qu'afficher et envoyer des actions, c'est pour ça
+que les trois configurations marchent sans réglage : on peut brancher, débrancher ou ajouter un écran
+en pleine partie.
+
+---
+
+## 1. Essayer tout de suite sur un PC (sans cible)
+
+Il faut Python 3.9 ou plus.
+
+- Windows : double-cliquez sur `lancer-simulation.bat`
+- Linux / macOS : `./lancer-simulation.sh`
+
+Ouvrez <http://localhost:8080/> (écran de la borne) et, dans un autre onglet ou sur votre téléphone,
+`http://<ip-du-pc>:8080/remote`. En simulation, cliquez sur la cible virtuelle pour lancer des
+fléchettes ; elle affiche aussi ce que feraient les LED.
+
+Clavier : flèches, `Entrée` = OK, `Échap` = retour, `Espace` = joueur suivant, `M` = miss,
+`Retour arrière` = annuler, `P` = pause.
+
+## 2. Câblage conseillé (Raspberry Pi 3B, cible ED110 / ED310)
+
+Numéros GPIO (BCM). Peu importe quel fil de nappe va sur quelle broche de sa liste :
+la calibration apprend les codes.
+
+| Rôle | GPIO | Remarque |
+|---|---|---|
+| Nappe 10 fils (lignes, entrées) | 4, 5, 6, 12, 13, 16, 17, 22, 26, 27 | pull-down interne |
+| Nappe 7 fils (colonnes, sorties) | 18, 19, 20, 21, 23, 24, 25 | |
+| Données LED | 10 (SPI MOSI, broche 19) | via un 74AHCT125 (3,3 V → 5 V) et 330 Ω |
+| Réservés par le SPI | 7, 8, 9, 11 | ne rien brancher |
+| Boutons (vers la masse) | 2 = suivant, 3 = miss, 14 = annuler, 15 = menu | facultatifs |
+| Son | prise jack du Pi 3 → petit ampli (PAM8403) → haut-parleurs de la cible | le SPI ne gêne pas le son |
+
+Pourquoi le GPIO 10 : en SPI, le ruban n'a besoin ni de root ni de la sortie PWM, donc le son par la
+prise jack continue de marcher. Avec GPIO 18 (PWM), il faut lancer le service en root et le son jack est coupé.
+
+Si vos boutons d'origine passent par la matrice, la calibration propose de les apprendre à la fin
+(ils s'écrivent alors `next = m:1723` dans `data/keys.ini`).
+
+### Alimentation des LED
+
+Un ruban 96 LED/m peut tirer beaucoup : 260 LED blanches à fond, c'est plus de 10 A.
+Le logiciel limite le courant à la valeur de `max_current_ma` (réglable à l'écran) :
+
+- USB-C 5 V 3 A pour tout (Pi 3 + LED) : `max_current_ma = 2000` au plus ;
+- alimentation 5 V 6 A séparée pour les LED : `5000` ;
+- toujours : masse commune Pi / LED, condensateur 1000 µF sur l'arrivée 5 V du ruban, injection
+  du 5 V à plusieurs endroits si le ruban est long.
+
+`ma_per_channel` règle l'estimation : 20 pour des LED 5050, environ 12 à 15 pour des LED 2020.
+
+## 3. Installation sur le Raspberry
+
+### Méthode automatique : tout depuis la carte SD (conseillé)
+
+1. Avec **Raspberry Pi Imager 2** : Raspberry Pi 3, Raspberry Pi OS **avec bureau** (Trixie), puis la
+   personnalisation : nom d'hôte `hikari`, utilisateur et mot de passe, Wi-Fi (le partage de connexion
+   de l'iPhone, avec « Maximiser la compatibilité » activé côté iPhone), pays FR, SSH. Écrivez la carte.
+2. Retirez puis remettez la carte dans le PC : le lecteur `bootfs` apparaît.
+3. Dans le dossier `hikari-darts`, double-cliquez sur **`preparer-carte-sd.bat`**
+   (ou `preparer-carte-sd.bat E:` si la carte est le lecteur E:). Il copie le logiciel sur la carte et
+   ajoute une ligne dans `user-data` pour lancer l'installation au premier démarrage
+   (copie de l'original : `user-data.avant-hikari`).
+4. Éjectez la carte, mettez-la dans le Raspberry, allumez le partage de connexion de l'iPhone, puis le Pi.
+   Comptez 15 à 20 minutes : il installe tout (il lui faut internet), redémarre et ouvre la borne.
+   Le journal `hikari-install.log` est écrit sur la carte ; s'il n'y avait pas internet, il réessaie au
+   démarrage suivant.
+
+### Méthode manuelle
+
+Raspberry Pi OS **avec bureau** (Trixie ou Bookworm), écrit avec Raspberry Pi Imager.
+
+```bash
+git clone <ce dossier> ~/hikari-darts     # ou copiez le dossier par clé USB / scp
+cd ~/hikari-darts
+sudo bash scripts/install.sh               # options : --no-kiosk  --no-leds  --hotspot
+sudo reboot
+```
+
+Le script :
+- installe les paquets (`python3-aiohttp`, `python3-lgpio`, `python3-spidev`, Chromium) et `rpi_ws281x` ;
+- active le SPI, fixe `core_freq=250` (Pi 3) ou `core_freq=500` (Pi 4) et `spidev.bufsiz=32768`,
+  nécessaires pour la précision du signal des LED (copies de sauvegarde `*.avant-hikari`) ;
+- crée `config/hardware.ini` à partir de `hardware.example.ini` ;
+- crée le service `hikari` (démarre tout seul) et lance l'écran en plein écran à l'ouverture du bureau ;
+- avec `--hotspot` : si aucun Wi-Fi connu n'est trouvé en 40 s, le Pi crée son propre réseau
+  `HIKARI-DARTS` (mot de passe `hikaridarts`) ; la borne est alors sur `http://10.42.0.1:8080/remote`.
+  Pratique pour une cible transportable.
+
+Commandes utiles :
+
+```bash
+sudo systemctl status hikari        # état
+journalctl -u hikari -f             # journal en direct
+sudo systemctl restart hikari       # après une modification de hardware.ini
+```
+
+## 4. Premiers réglages (à faire une fois)
+
+1. **Calibrer la cible** : *Système > Calibrer la cible*. L'écran demande chaque segment
+   (S1… T20, bull, double bull), vous lancez une fléchette dedans (ou appuyez simplement dessus avec
+   la pointe). ◀ revient en arrière, ▶ passe. À la fin : *Enregistrer*.
+   En console, sans écran : `python3 -m hikari.hw.matrix --learn` puis `--test`.
+2. **Associer les LED** : *Système > Assistant LED*, depuis la tablette. Le ruban allume en blanc les
+   prochaines LED ; touchez la zone où elles se trouvent sur la cible virtuelle, on passe au morceau
+   suivant. Réglez la taille du morceau (souvent le nombre de LED d'un bout de ruban).
+   Si votre câblage est régulier, *Générer* fait tout d'un coup.
+3. **Vérifier** : *Système > Test LED* (anneaux, secteurs, LED une par une) et *Tester la cible*.
+4. **Régler** : *Système > Réglages* : luminosité, courant max, volume, changement de joueur
+   automatique, navigation avec la cible, effets allégés.
+
+Vous avez déjà une borne RaspyDarts câblée ?
+
+```bash
+python3 -m hikari.tools.import_raspydarts ~/.raspydarts/raspydarts.cfg --write
+```
+
+reprend les codes des segments et les LED (`[LEDTarget]`) et affiche les lignes `[matrix]` à recopier.
+Un préréglage « Extendart ED110 7*10 » de RaspyDarts est aussi dans `config/presets/`.
+
+## 5. Jouer
+
+| Action | Boutons | Clavier / pavé numérique | Cible (menus) | Tablette |
+|---|---|---|---|---|
+| Choisir | ▲ ▼ ◀ ▶ | flèches / 8 2 4 6 | haut = 5-20-1, droite = 13-6-10, bas = 17-3-19, gauche = 14-11-8 | toucher |
+| Valider | OK | Entrée / 5 | bull | toucher |
+| Joueur suivant | suivant | Espace / + | | SUIVANT |
+| Fléchette ratée | miss | M / 0 | | MISS |
+| Annuler | annuler | Retour arrière / . | | ANNULER |
+| Pause / retour | menu | Échap, P / − | | PAUSE |
+
+- Après 3 fléchettes, « Retirez vos fléchettes » s'affiche : les fléchettes retirées ne comptent pas.
+  OK ou SUIVANT passe au joueur suivant (ou automatiquement, voir les réglages).
+- Une fléchette non détectée : *SAISIE* sur la tablette ouvre une grande cible à toucher.
+- Sur la tablette, ajoutez le site à l'écran d'accueil (menu de Chrome > Ajouter à l'écran d'accueil) :
+  il s'ouvre ensuite comme une application.
+- Tablette seule (pas d'écran du haut) : ouvrez `/remote` ; l'écran de jeu complet s'affiche à gauche
+  et la manette à droite. Les sons sortent alors de la tablette.
+
+### Règles des jeux lumière
+
+- **Cible flash** : une zone s'allume, touchez-la (simple 20, double 40, triple 50, bull 50 ; même numéro
+  dans une autre zone 10). Une nouvelle zone à chaque fléchette.
+- **Cible mobile** : un secteur lumineux tourne autour de la cible ; touchez le secteur allumé au moment
+  de l'impact (30 × le multiplicateur, voisin 10). Trois vitesses.
+- **Territoire** : simple = force 1, double = 2, triple = 3. Un secteur libre est conquis ; un secteur
+  adverse perd la force de votre fléchette et change de camp s'il tombe sous zéro. Le bull renforce tout
+  votre territoire. Le plus de secteurs à la fin gagne. Les LED montrent les propriétaires et leur force.
+- **Chasse aux taupes** : des zones s'allument quelques secondes (vertes ; dorées = double points) ;
+  touchez-les avant qu'elles clignotent et s'éteignent.
+- **Mémoire** : la cible montre 3 secteurs (ou zones précises) l'un après l'autre ; touchez-les dans
+  l'ordre. Les 3 bons = PARFAIT.
+- **Roulette** : la lumière tourne et ralentit jusqu'à un secteur ; la zone dorée vaut 50 (JACKPOT),
+  le reste du secteur 20, les voisins 5, le bull 25.
+- **Cricket lumière** : six numéros tirés au sort ; la cible les allume dans votre couleur, en doré là
+  où vous pouvez marquer, éteints quand tout le monde les a fermés.
+
+## 6. Vos sons
+
+Déposez des fichiers `.mp3`, `.ogg` ou `.wav` dans `data/sounds/`. Ils remplacent les sons synthétisés.
+Plusieurs variantes possibles : `award_1.mp3`, `award_2.mp3`… (tirage au hasard).
+
+| Fichier | Quand |
+|---|---|
+| `hit_S`, `hit_D`, `hit_T`, `hit_bull`, `hit_dbull` | fléchette selon la zone |
+| `hit_T20`, `hit_D16`… | une zone précise (prioritaire) |
+| `miss`, `bust` | raté, bust |
+| `award_hat_trick`, `award_ton80`, `award_high_ton`, `award_low_ton`, `award_three_black`, `award_three_bed`, `award_white_horse`, `award_marks5`… `award_marks9`, `award_shanghai`, `award_perfect`, `award_jackpot`, `award_killer`, `award_checkout`, `award_half` | awards |
+| `award` | tout award sans fichier dédié |
+| `turn_end`, `next`, `round`, `game_start`, `win` | déroulement |
+| `move`, `ok`, `error`, `tick`, `mole_pop`, `mole_hit` | menus, roulette, taupes |
+
+Les fichiers sont lus par l'écran qui joue le son (la borne, ou la tablette s'il n'y a pas de borne).
+
+## 7. Fichiers
+
+```
+hikari/            serveur (Python)
+  board.py         segments et zones de la cible
+  session.py       états de la borne, menus, calibration, assistant LED
+  games/           un fichier par famille de jeux, base.py pour en écrire d'autres
+  led/             moteur, effets, animations, pilotes (rpi_ws281x, spidev), correspondance
+  hw/matrix.py     lecture de la matrice par fronts (lgpio)
+  hw/buttons.py    boutons GPIO
+  tools/           import RaspyDarts
+web/               interface (Preact + htm, sans compilation), polices Saira incluses
+config/            hardware.example.ini, préréglages
+data/              créé à l'usage : keys.ini, ledmap.ini, settings.json, profiles.json, history.jsonl, sounds/
+scripts/           install.sh, kiosk.sh, hotspot.sh, hikari-firstboot.sh, preparer-carte-sd.ps1
+tests/             python3 -m pytest -q
+```
+
+### Écrire un jeu
+
+Créez une classe qui hérite de `Game` (voir `games/countup.py`, le plus court) :
+
+```python
+class MonJeu(Game):
+    id = 'monjeu'
+    title = 'MON JEU'
+    category = 'party'                      # classic | led | training | party
+    options = [Option('rounds', 'Tours', [(5, '5'), (8, '8')], 5)]
+
+    def setup(self, now):
+        self.max_rounds = self.opts['rounds']
+
+    def on_dart(self, hit, now):            # hit.number, hit.ring, hit.mult, hit.points()
+        if hit.number == 20:
+            self.player.score += 10
+            self.note('BIEN', 'good')       # texte affiché à l'écran
+            return 10
+        return 0
+
+    def led_scene(self, now):               # couleur de chaque zone, recalculée 40 fois par seconde
+        return {z: (0, 80, 255) for z in sector_zones(20)}
+```
+
+Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', zone='T20')`,
+`self.award('jackpot')`, `self.end_turn()`, `self.win([idx])` sont disponibles.
+
+## 8. Dépannage
+
+- **Aucune fléchette détectée** : `python3 -m hikari.hw.matrix --test` (service arrêté :
+  `sudo systemctl stop hikari`). Si rien ne s'affiche, vérifiez `[matrix] lines / columns` et la
+  nappe. Si les alertes GPIO ne marchent pas, essayez `mode = poll`.
+- **« Code inconnu » à l'écran** : refaites la calibration de ce segment.
+- **LED qui clignotent au hasard / mauvaises couleurs** : `core_freq` (voir installation), level shifter
+  3,3 V → 5 V, masse commune, `order = GRB` ou `RGB`.
+- **Seules les premières LED marchent** : `spidev.bufsiz=32768` manque dans `cmdline.txt`.
+- **Écran lent sur Pi 3** : *Réglages > Effets à l'écran > Allégés* (activé par défaut sur Pi 3),
+  et *Cible virtuelle à l'écran > Non*.
+- **La tablette ne se connecte pas** : même Wi-Fi que le Pi, ou mode `--hotspot`. Le QR code de l'écran
+  d'accueil donne l'adresse.
+
+## Licence et crédits
+
+GPL v3 (voir `LICENSE`), comme RaspyDarts dont ce projet reprend la méthode de lecture de matrice,
+le format de configuration et le préréglage ED110. Polices Saira et Saira Condensed : SIL Open Font
+License. Preact, htm, qrcode-generator : licence MIT. DARTSLIVE et PHOENIX sont des marques de leurs
+propriétaires ; ce projet s'inspire de leur style sans en reprendre les éléments.

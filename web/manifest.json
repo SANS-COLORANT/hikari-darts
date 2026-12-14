@@ -1,0 +1,10 @@
+{
+  "name": "HIKARI DARTS",
+  "short_name": "HIKARI",
+  "start_url": "/remote",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050716",
+  "theme_color": "#050716",
+  "icons": [{ "src": "/static/img/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

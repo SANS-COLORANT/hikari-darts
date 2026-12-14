@@ -6,8 +6,9 @@ Entrée : award_ton80.mkv, winner.mkv… (rendu Blender sans perte, fond noir).
 Sortie : award_ton80.mp4… en H.264 1280×720 30 i/s, profil High 4.0, yuv420p, « faststart » :
 le décodeur vidéo du Raspberry Pi 3 les lit sans effort, comme les téléphones.
 
-Le halo est calculé à partir de l'image elle-même (couleurs gardées), en quart et huitième de
-résolution pour rester rapide. Le noir reste noir : la borne peut superposer la vidéo à l'écran.
+Le halo est calculé à partir des zones claires de l'image (couleurs gardées), en quart et huitième de
+résolution pour rester rapide, avec une traînée horizontale sur les points les plus brillants. Le noir
+reste noir : la borne peut superposer la vidéo à l'écran.
 """
 import argparse
 import os
@@ -28,16 +29,27 @@ def probe(path):
     return int(w), int(h), rate
 
 
-def bloom(frame, gain=(0.40, 0.32, 0.26)):
-    """Halo en trois tailles, ajouté (saturation à 255) à l'image d'origine."""
-    q = cv2.resize(frame, (W // 4, H // 4), interpolation=cv2.INTER_AREA)
+# seuil de la passe lumineuse : seules les zones vraiment claires (néons, reflets, titres) font un halo
+LUT_BRIGHT = np.clip((np.arange(256) - 175) * (255 / 80), 0, 255).astype(np.uint8)
+STREAK_TINT = (1.0, 0.86, 0.72)                      # traînée horizontale blanc bleuté (BGR)
+
+
+def bloom(frame, gain=(0.20, 0.17, 0.15), streak=0.09):
+    """Halo en trois tailles + traînée horizontale « anamorphique » sur les points les plus brillants,
+    ajoutés (saturation à 255) à l'image d'origine. La cible sombre ne voile pas : seules les zones
+    claires passent le seuil."""
+    q = cv2.LUT(cv2.resize(frame, (W // 4, H // 4), interpolation=cv2.INTER_AREA), LUT_BRIGHT)
     e = cv2.resize(q, (W // 8, H // 8), interpolation=cv2.INTER_AREA)
     g1 = cv2.GaussianBlur(q, (0, 0), 2.0)
     g2 = cv2.GaussianBlur(q, (0, 0), 6.0)
     g3 = cv2.GaussianBlur(e, (0, 0), 7.0)
     glow = cv2.addWeighted(g1, gain[0], g2, gain[1], 0)
+    hot = cv2.LUT(e, LUT_BRIGHT)                                 # encore plus sélectif pour la traînée
+    st = cv2.GaussianBlur(cv2.cvtColor(hot, cv2.COLOR_BGR2GRAY), (0, 0), sigmaX=14, sigmaY=0.5)
+    st = cv2.merge([cv2.convertScaleAbs(st, alpha=c * streak * 3.0) for c in STREAK_TINT])
+    low = cv2.add(cv2.convertScaleAbs(g3, alpha=gain[2]), st)
     glow = cv2.add(cv2.resize(glow, (W, H), interpolation=cv2.INTER_LINEAR),
-                   cv2.resize(cv2.convertScaleAbs(g3, alpha=gain[2]), (W, H), interpolation=cv2.INTER_LINEAR))
+                   cv2.resize(low, (W, H), interpolation=cv2.INTER_LINEAR))
     return cv2.add(frame, glow)
 
 
@@ -47,7 +59,7 @@ def process(src, dst):
                             '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
     enc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24',
                             '-s', f'{W}x{H}', '-r', rate, '-i', '-',
-                            '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-profile:v', 'high',
+                            '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-profile:v', 'high',
                             '-level', '4.0', '-pix_fmt', 'yuv420p', '-g', '30', '-bf', '2',
                             '-movflags', '+faststart', '-an', dst], stdin=subprocess.PIPE)
     size = W * H * 3

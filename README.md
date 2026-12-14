@@ -232,9 +232,17 @@ ni Wi-Fi ni internet ne sont nécessaires, le téléphone garde sa connexion hab
 ## 6. Vos sons
 
 Les animations (awards, GAME ON, WINNER, changement de joueur) ont leurs sons fournis dans
-`web/sounds/` : effets calés sur les vidéos et voix d'annonceur en anglais. Ils sont fabriqués par
-`tools/sons/generer_sons.py` à partir des voix de `tools/sons/voix/` (voix Windows « Microsoft Mark »,
-générées par `tools/sons/voix_windows.ps1` ; une autre voix : `-Voix "Microsoft David"`).
+`web/sounds/`, ambiance casino : coup d'orchestre au choc, ritournelle de machine à sous, sonnerie de
+jackpot, pluie de pièces, applaudissements, fanfare pour le gagnant, « wah wah wah » pour HALF-IT, et une
+voix d'annonceur en anglais (« One hundred and eighty! », « We have a winner! »). La musique s'efface
+quand l'annonceur parle.
+
+Ils sont fabriqués par `tools/sons/generer_sons.py` (instruments synthétisés, aucun échantillon
+extérieur) à partir des voix de `tools/sons/voix/`. Ces voix viennent de Kokoro (voix neuronale libre,
+modèle Apache 2.0, voix « am_michael »), générées par `tools/sons/voix_kokoro.py` ; pour changer de voix
+ou de phrase, modifiez `LINES` dans ce script, régénérez les WAV, puis relancez
+`python3 tools/sons/generer_sons.py tools/sons/voix web/sounds`. `voix_windows.ps1` fait la même chose
+avec les voix de Windows, plus robotiques.
 
 Déposez vos propres fichiers `.mp3`, `.ogg` ou `.wav` dans `data/sounds/` : ils remplacent les sons
 fournis et synthétisés (par exemple de vraies annonces enregistrées).

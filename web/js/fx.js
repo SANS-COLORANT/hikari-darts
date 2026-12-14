@@ -57,12 +57,16 @@ function videoFor(...keys) {
   return null;
 }
 
-function videoMode(low) {
+function videoMode(low, kind) {
   const st = store.state;
   const m = (st && st.settings_public && st.settings_public.videos) || 'auto';
   if (m === 'off') return null;
-  // « superposées » : le noir de la vidéo devient transparent (fusion écran) ; plus joli mais plus lourd.
-  if (m === 'auto') return store.view === 'borne' && low ? 'full' : 'over';
+  // Les awards, le début de partie et le vainqueur sont des scènes 3D plein écran (décor complet) ;
+  // le changement de joueur est sur fond noir et se superpose au jeu (le noir devient transparent).
+  if (m === 'auto') {
+    if (kind !== 'next') return 'full';
+    return store.view === 'borne' && low ? 'full' : 'over';
+  }
   return m;
 }
 
@@ -135,7 +139,7 @@ export function FxLayer({ low = false }) {
     const burst = (x, y, color, n, speed) => { if (!low && parts.current) parts.current.burst(x, y, color, n, speed); };
     // lance une vidéo si elle existe ; une vidéo plus importante en cours n'est pas interrompue
     const showVideo = (keys, req) => {
-      const mode = videoMode(low);
+      const mode = videoMode(low, req.kind);
       const found = mode && videoFor(...keys);
       if (!found) return null;
       const cur = videoRef.current;

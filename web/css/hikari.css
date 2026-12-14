@@ -299,17 +299,18 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   text-align: center; color: #fff; animation: vfxtext .45s .2s cubic-bezier(.2, 1.4, .4, 1) both; }
 .vfx-text b { font: italic 900 150px/1 var(--num); color: #fff; text-shadow: 0 0 18px var(--c), 0 0 46px var(--c); }
 .vfx-text small { font: 800 40px/1 var(--cond); letter-spacing: .45em; color: #fff; text-shadow: 0 0 14px var(--c); }
-/* positions et instants calés sur les vidéos 3D : le texte arrive quand le titre s'écrase */
-.vk-award .vfx-text { top: 70%; animation-delay: 1.55s; }
+/* positions et instants calés sur les scènes 3D (tools/blender/hk_scenes.py) : le texte arrive quand le titre
+   se pose, dans la zone laissée calme par la scène (bas de l'image pour les awards) */
+.vk-award .vfx-text { top: 84%; animation-delay: 2.2s; }
 .vk-award .vfx-text b { font-size: 110px; }
-.vk-award.gen .vfx-text { top: 26%; }
+.vk-award.gen .vfx-text { top: 20%; animation-delay: 1.85s; }
 .vk-award.gen .vfx-text b { font-size: 170px; }
-.vk-award.gen .vfx-text small { margin-top: 150px; }
+.vk-award.gen .vfx-text small { margin-top: 390px; }
 .vk-next .vfx-text { top: 39%; animation-delay: .25s; }
 .vk-next .vfx-text b { font-size: 170px; }
-.vk-winner .vfx-text { top: 37.5%; gap: 10px; animation-delay: .4s; }
+.vk-winner .vfx-text { top: 29%; gap: 10px; animation-delay: 1.5s; }
 .vk-winner .vfx-text b { font-size: 100px; }
-.vk-start .vfx-text { top: 76%; animation-delay: 1.1s; }
+.vk-start .vfx-text { top: 80%; animation-delay: 2.0s; }
 .lowfx .vfx-text b, .lowfx .vfx-text small { text-shadow: none; }
 @keyframes vfxin { from { opacity: 0; } }
 @keyframes vfxtext { from { opacity: 0; transform: scale(.7); } }

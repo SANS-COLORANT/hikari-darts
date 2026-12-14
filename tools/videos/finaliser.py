@@ -59,7 +59,7 @@ def process(src, dst):
                             '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
     enc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24',
                             '-s', f'{W}x{H}', '-r', rate, '-i', '-',
-                            '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-profile:v', 'high',
+                            '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-profile:v', 'high',
                             '-level', '4.0', '-pix_fmt', 'yuv420p', '-g', '30', '-bf', '2',
                             '-movflags', '+faststart', '-an', dst], stdin=subprocess.PIPE)
     size = W * H * 3

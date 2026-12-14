@@ -232,17 +232,18 @@ ni Wi-Fi ni internet ne sont nécessaires, le téléphone garde sa connexion hab
 ## 6. Vos sons
 
 Les animations (awards, GAME ON, WINNER, changement de joueur) ont leurs sons fournis dans
-`web/sounds/`, ambiance casino : coup d'orchestre au choc, ritournelle de machine à sous, sonnerie de
-jackpot, pluie de pièces, applaudissements, fanfare pour le gagnant, « wah wah wah » pour HALF-IT, et une
-voix d'annonceur en anglais (« One hundred and eighty! », « We have a winner! »). La musique s'efface
-quand l'annonceur parle.
+`web/sounds/`, calés image par image sur chaque scène 3D : sifflements de fusées et explosions pour
+TON 80, pops et carillons du chapeau de magicien, grondement et « gloups » du trou noir, rouleaux et
+pluie de pièces de la machine à sous, vitre brisée de KILLER, mèche qui crépite et « pschitt » de HALF-IT,
+fanfare et foule pour le gagnant… avec la voix d'un annonceur en anglais (« One hundred and eighty! »,
+« We have a winner! »). La musique s'efface quand l'annonceur parle.
 
-Ils sont fabriqués par `tools/sons/generer_sons.py` (instruments synthétisés, aucun échantillon
-extérieur) à partir des voix de `tools/sons/voix/`. Ces voix viennent de Kokoro (voix neuronale libre,
-modèle Apache 2.0, voix « am_michael »), générées par `tools/sons/voix_kokoro.py` ; pour changer de voix
-ou de phrase, modifiez `LINES` dans ce script, régénérez les WAV, puis relancez
-`python3 tools/sons/generer_sons.py tools/sons/voix web/sounds`. `voix_windows.ps1` fait la même chose
-avec les voix de Windows, plus robotiques.
+Ils sont fabriqués par `tools/sons/sons_v3.py` (bruitages de chaque décor) qui s'appuie sur les
+instruments de `tools/sons/generer_sons.py` (tout est synthétisé, aucun échantillon extérieur), à partir
+des voix de `tools/sons/voix/`. Ces voix viennent de Kokoro (voix neuronale libre, modèle Apache 2.0,
+voix « am_michael »), générées par `tools/sons/voix_kokoro.py` ; pour changer de voix ou de phrase,
+modifiez `LINES` dans ce script, régénérez les WAV, puis relancez
+`python3 tools/sons/sons_v3.py tools/sons/voix web/sounds`.
 
 Déposez vos propres fichiers `.mp3`, `.ogg` ou `.wav` dans `data/sounds/` : ils remplacent les sons
 fournis et synthétisés (par exemple de vraies annonces enregistrées).
@@ -262,11 +263,31 @@ Les fichiers sont lus par l'écran qui joue le son (la borne, ou la tablette s'i
 
 ### Animations vidéo
 
-Les grands moments s'affichent en vidéo, comme sur les bornes de bar : awards, début de partie,
-victoire et changement de joueur. Les vidéos fournies (`web/videos/`) sont calculées dans Blender
-par `tools/blender/hikari_animations.py`, puis finies (halo lumineux, encodage) par
-`tools/videos/finaliser.py`. Le Raspberry les décode avec sa puce vidéo : elles coûtent presque rien,
-même sur un Pi 3. La borne écrit par-dessus ce qui change (nom du joueur, nom du jeu, gagnant).
+Les grands moments s'affichent en vidéo, comme sur les bornes de bar : chaque award a sa propre
+mini-scène 3D de 5 secondes, calculée dans Blender (moteur Cycles) puis finie (halo, encodage 720p) :
+
+| Award | Scène |
+|---|---|
+| TON 80 | trois comètes dorées au-dessus d'une ville néon, feu d'artifice géant |
+| HAT TRICK | rideau rouge, chapeau de magicien qui crache trois bulls |
+| THREE IN THE BLACK | trou noir qui avale trois fléchettes puis explose |
+| THREE IN A BED | trois fléchettes dans un lit, chambre néon la nuit |
+| WHITE HORSE | cavalier d'échecs en marbre qui surgit d'un échiquier sous l'orage |
+| HIGH TON | décollage d'une fusée, feu d'artifice en haut |
+| LOW TON | compteur de vitesse dont l'aiguille passe la barre des 100 |
+| 5 à 9 MARKS | tableau de cricket, chaque fléchette tamponne son symbole |
+| SHANGHAI | lanternes S, D, T qui s'envolent au-dessus du fleuve |
+| JACKPOT | machine à sous qui s'arrête sur trois bulls, geyser de pièces |
+| CHECK OUT | ligne d'arrivée, ruban coupé, canons à confettis |
+| KILLER | viseur qui verrouille la cible, vitre qui vole en éclats |
+| PARFAIT | diamant géant traversé de rayons arc-en-ciel |
+| HALF-IT | bombe de dessin animé qui fait « pschitt » |
+| GAME ON (3 s) | l'arène s'allume, projecteurs et lasers |
+| WINNER (6 s) | podium, trophée d'or, confettis et feux d'artifice |
+
+Le Raspberry décode ces vidéos avec sa puce vidéo : elles coûtent presque rien, même sur un Pi 3. La
+borne écrit par-dessus ce qui change, dans la zone que la scène laisse calme (le bas de l'image pour
+les awards).
 
 | Fichier | Quand | Texte écrit par la borne |
 |---|---|---|
@@ -277,14 +298,15 @@ même sur un Pi 3. La borne écrit par-dessus ce qui change (nom du joueur, nom 
 | `next_player.mp4` | changement de joueur | nom du joueur |
 
 - Vos propres vidéos : déposez-les dans `data/videos/` avec ces noms, elles remplacent les fournies.
-  Format conseillé : MP4 H.264, 1280 × 720, 30 images/s, fond noir.
-- *Réglages > Animations vidéo* : **Superposées** (le noir devient transparent, le jeu reste visible
-  dessous), **Plein écran** (plus léger), **Automatique** (plein écran sur la borne d'un Pi 3,
-  superposées ailleurs) ou **Non** (animations dessinées à l'écran, comme avant).
-- Refaire ou modifier les animations :
-  `blender -b --python tools/blender/hikari_animations.py -- --out rendus [--only award_ton80]`,
-  puis `python3 tools/videos/finaliser.py rendus web/videos`. Chaque animation est aussi enregistrée
-  en `.blend` pour être retouchée à la main.
+  Format conseillé : MP4 H.264, 1280 × 720, 30 images/s.
+- *Réglages > Animations vidéo* : **Automatique** (plein écran pour les scènes, superposé pour le
+  changement de joueur), **Superposées**, **Plein écran** ou **Non** (animations dessinées à l'écran).
+- Refaire ou modifier les animations (dans `tools/blender/`, scènes dans `hk_scenes.py`, outils dans
+  `hk_kit.py`) : `blender -b --python hikari_animations.py -- apercu --only award_ton80 --frames 30,60`
+  pour quelques images d'essai, `-- rendu [--only …]` pour le calcul complet (image par image, avec une
+  pause entre chaque pour ménager la carte graphique ; relancer reprend là où il s'était arrêté), puis
+  `-- video` pour assembler les vidéos maîtres et `python3 tools/videos/finaliser.py videos web/videos`.
+  Sous Windows, `rendre.ps1` enchaîne tout et empêche la mise en veille pendant le calcul.
 
 ## 7. Fichiers
 

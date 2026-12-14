@@ -286,6 +286,32 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .notepop.neutral { color: #120d00; background: var(--gold); }
 @keyframes notepop { 0% { transform: translate(-50%, -30px); opacity: 0; } 15% { transform: translate(-50%, 0); opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 
+/* animations vidéo : au-dessus de l'écran de jeu, sous les fléchettes ; « over » = le noir devient transparent */
+.vfx { position: absolute; inset: 0; z-index: 19; pointer-events: none; animation: vfxin .12s ease-out both; }
+.vfx video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vfx-veil { position: absolute; inset: 0; z-index: 19; pointer-events: none; background: rgba(3, 4, 13, .74);
+  animation: vfxin .15s ease-out both; }
+.vfx-veil.vk-next { background: rgba(3, 4, 13, .45); }
+.vfx-veil.vk-winner { background: rgba(3, 4, 13, .82); }
+.vfx.full { background: #000; }
+.vfx.over { mix-blend-mode: screen; }
+.vfx-text { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 16px;
+  text-align: center; color: #fff; animation: vfxtext .45s .2s cubic-bezier(.2, 1.4, .4, 1) both; }
+.vfx-text b { font: italic 900 150px/1 var(--num); color: #fff; text-shadow: 0 0 18px var(--c), 0 0 46px var(--c); }
+.vfx-text small { font: 800 40px/1 var(--cond); letter-spacing: .45em; color: #fff; text-shadow: 0 0 14px var(--c); }
+.vk-award .vfx-text { top: 70%; }
+.vk-award .vfx-text b { font-size: 110px; }
+.vk-award.gen .vfx-text { top: 30%; }
+.vk-award.gen .vfx-text b { font-size: 170px; }
+.vk-award.gen .vfx-text small { margin-top: 150px; }
+.vk-next .vfx-text { top: 39%; }
+.vk-next .vfx-text b { font-size: 170px; }
+.vk-winner .vfx-text { top: 56%; }
+.vk-start .vfx-text { top: 76%; }
+.lowfx .vfx-text b, .lowfx .vfx-text small { text-shadow: none; }
+@keyframes vfxin { from { opacity: 0; } }
+@keyframes vfxtext { from { opacity: 0; transform: scale(.7); } }
+
 .award { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 34%, transparent), transparent), rgba(5, 7, 22, .86);
   animation: awardbg 2.8s ease forwards; z-index: 30; }

@@ -47,6 +47,55 @@ class Particles {
   }
 }
 
+// ---------------------------------------------------------------- animations vidéo (faites dans Blender)
+// Fichiers web/videos ou data/videos nommés d'après le moment : award_hat_trick.mp4, award.mp4 (tous les
+// awards, nom écrit par-dessus), game_start.mp4, winner.mp4, next_player.mp4. Sans vidéo : animations CSS.
+function videoFor(...keys) {
+  const v = store.info && store.info.videos;
+  if (!v) return null;
+  for (const k of keys) if (v[k]) return { key: k, url: v[k] };
+  return null;
+}
+
+function videoMode(low) {
+  const st = store.state;
+  const m = (st && st.settings_public && st.settings_public.videos) || 'auto';
+  if (m === 'off') return null;
+  // « superposées » : le noir de la vidéo devient transparent (fusion écran) ; plus joli mais plus lourd.
+  if (m === 'auto') return store.view === 'borne' && low ? 'full' : 'over';
+  return m;
+}
+
+function VideoFx({ cur, onDone }) {
+  const ref = useRef(null);
+  const sounded = useRef(0);
+  // le son part à la première image affichée (le décodeur du Pi met un instant à démarrer)
+  const onPlaying = () => {
+    if (cur && cur.sound && sounded.current !== cur.id) {
+      sounded.current = cur.id;
+      play(cur.sound);
+    }
+  };
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !cur) return undefined;
+    v.muted = true;
+    const p = v.play();
+    if (p && p.catch) p.catch(() => onDone(cur.id, true));
+    const guard = setTimeout(() => onDone(cur.id), cur.max || 8000);
+    return () => clearTimeout(guard);
+  }, [cur && cur.id]);
+  if (!cur) return null;
+  const generic = cur.kind === 'award' && cur.big;      // vidéo d'award générique : le nom de l'award est écrit dessus
+  // superposée : un voile assombrit le jeu dessous pour que l'animation reste lisible
+  return html`${cur.mode === 'over' && html`<div key=${'v' + cur.id} class=${cls('vfx-veil', 'vk-' + cur.kind)} />`}
+  <div key=${cur.id} class=${cls('vfx', cur.mode, 'vk-' + cur.kind, generic && 'gen')} style=${`--c:${cur.color || '#39e6ff'}`}>
+    <video ref=${ref} src=${cur.url} muted playsinline disablepictureinpicture preload="auto"
+      onPlaying=${onPlaying} onEnded=${() => onDone(cur.id)} onError=${() => onDone(cur.id, true)} />
+    ${(cur.big || cur.small) && html`<div class="vfx-text">${cur.big && html`<b>${cur.big}</b>`}${cur.small && html`<small>${cur.small}</small>`}</div>`}
+  </div>`;
+}
+
 function Award({ item }) {
   const text = item.label;
   const words = text.split(' ');
@@ -61,8 +110,20 @@ function Award({ item }) {
 
 export function FxLayer({ low = false }) {
   const [items, setItems] = useState([]);
+  const [video, setVideo] = useState(null);
+  const videoRef = useRef(null);
   const canvas = useRef(null);
   const parts = useRef(null);
+
+  // fin (ou échec) d'une vidéo : en cas d'échec avant lecture, on rejoue l'animation CSS prévue
+  const videoDone = (id, failed) => {
+    const cur = videoRef.current;
+    if (!cur || cur.id !== id) return;
+    videoRef.current = null;
+    setVideo(null);
+    if (failed && cur.sound) play(cur.sound);
+    if (failed && cur.fallback) cur.fallback();
+  };
 
   useEffect(() => {
     if (canvas.current) parts.current = new Particles(canvas.current);
@@ -72,6 +133,19 @@ export function FxLayer({ low = false }) {
       setTimeout(() => setItems((list) => list.filter((x) => x.id !== id)), ttl);
     };
     const burst = (x, y, color, n, speed) => { if (!low && parts.current) parts.current.burst(x, y, color, n, speed); };
+    // lance une vidéo si elle existe ; une vidéo plus importante en cours n'est pas interrompue
+    const showVideo = (keys, req) => {
+      const mode = videoMode(low);
+      const found = mode && videoFor(...keys);
+      if (!found) return null;
+      const cur = videoRef.current;
+      if (cur && (cur.prio || 0) > (req.prio || 0)) return 'busy';
+      const v = { id: ++seq, mode, url: found.url, key: found.key, ...req };
+      videoRef.current = v;
+      setVideo(v);
+      setItems((list) => list.filter((x) => x.kind !== 'hit' && x.kind !== 'banner'));
+      return found.key;
+    };
 
     return onEvents((events) => {
       const layout = store.state && store.state.game && store.state.game.layout;
@@ -96,12 +170,19 @@ export function FxLayer({ low = false }) {
             const color = e.player != null ? playerColor(e.player) : '#ffcc3d';
             const g = store.state && store.state.game;
             const name = g && e.player != null ? g.players[e.player].name : '';
-            setItems((list) => list.filter((x) => x.kind !== 'hit'));
-            add('award', { label: e.label, color, sub: name }, 2800);
-            play([`award_${e.name}`, 'award']);
-            burst(960, 520, color, 90, 20);
-            setTimeout(() => burst(500, 600, '#ffffff', 50, 16), 350);
-            setTimeout(() => burst(1420, 600, color, 50, 16), 600);
+            const cssAward = () => {
+              setItems((list) => list.filter((x) => x.kind !== 'hit'));
+              add('award', { label: e.label, color, sub: name }, 2800);
+              burst(960, 520, color, 90, 20);
+              setTimeout(() => burst(500, 600, '#ffffff', 50, 16), 350);
+              setTimeout(() => burst(1420, 600, color, 50, 16), 600);
+            };
+            const snd = [`award_${e.name}`, 'award'];
+            // vidéo propre à l'award (nom déjà dans l'image) ou vidéo générique avec le nom écrit dessus
+            const own = videoFor(`award_${e.name}`);
+            const key = showVideo([`award_${e.name}`, 'award'],
+              { kind: 'award', prio: 2, color, big: own ? null : e.label, small: name, fallback: cssAward, max: 7000, sound: snd });
+            if (!key) { play(snd); cssAward(); }
             break;
           }
           case 'bust':
@@ -115,23 +196,37 @@ export function FxLayer({ low = false }) {
             const p = g && g.players[e.player];
             if (!p) break;
             const sub = e.new_leg ? `MANCHE ${e.new_leg}` : e.new_round ? `ROUND ${e.round}` : '';
-            add('banner', { name: p.name, color: p.color, sub }, 1300);
-            play(e.new_round ? ['round', 'next'] : 'next');
+            const banner = () => add('banner', { name: p.name, color: p.color, sub }, 1300);
+            const snd = e.new_round ? ['round', 'next'] : 'next';
+            const key = showVideo(['next_player'],
+              { kind: 'next', prio: 1, color: p.color, big: p.name, small: sub, fallback: banner, max: 4000, sound: snd });
+            if (!key) { play(snd); banner(); }
             break;
           }
-          case 'game_start':
-            add('banner', { name: 'GAME ON', color: '#39e6ff', sub: e.title }, 1300);
-            play('game_start');
+          case 'game_start': {
+            const banner = () => add('banner', { name: 'GAME ON', color: '#39e6ff', sub: e.title }, 1300);
+            if (!showVideo(['game_start'], { kind: 'start', prio: 2, small: e.title, fallback: banner, max: 6000, sound: 'game_start' })) {
+              play('game_start');
+              banner();
+            }
             break;
+          }
           case 'game_over': {
             const names = (e.names || []).join(' & ');
             const color = e.winners && e.winners.length ? playerColor(e.winners[0]) : '#ffcc3d';
-            setTimeout(() => {
-              add('award', { label: names || 'FIN', color, sub: e.reason === 'checkout' ? 'GAME SHOT' : 'VAINQUEUR' }, 3600);
-              play('win');
+            const sub = e.reason === 'checkout' ? 'GAME SHOT' : 'VAINQUEUR';
+            const cssWin = () => {
+              add('award', { label: names || 'FIN', color, sub }, 3600);
               burst(960, 500, color, 120, 22);
               setTimeout(() => burst(400, 400, '#ffcc3d', 70, 18), 500);
               setTimeout(() => burst(1500, 400, '#39e6ff', 70, 18), 900);
+            };
+            setTimeout(() => {
+              if (!showVideo(['winner'], { kind: 'winner', prio: 3, color, big: names || 'FIN', small: sub,
+                fallback: cssWin, max: 9000, sound: 'win' })) {
+                play('win');
+                cssWin();
+              }
             }, 900);
             break;
           }
@@ -172,7 +267,7 @@ export function FxLayer({ low = false }) {
     });
   }, [low]);
 
-  return html`<div class="overlay">
+  return html`<${VideoFx} cur=${video} onDone=${videoDone} /><div class="overlay">
     <canvas class="particles" ref=${canvas} width="1920" height="1080" />
     ${items.map((it) => {
       if (it.kind === 'hit') {

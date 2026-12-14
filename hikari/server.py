@@ -28,7 +28,9 @@ from .session import Session, SYSTEM_ITEMS
 log = logging.getLogger('hikari')
 WEB = ROOT / 'web'
 USER_SOUNDS = DATA_DIR / 'sounds'
+USER_VIDEOS = DATA_DIR / 'videos'
 SOUND_EXT = ('.mp3', '.ogg', '.wav', '.m4a')
+VIDEO_EXT = ('.mp4', '.webm', '.m4v')
 
 
 def lan_urls(port: int) -> list[str]:
@@ -67,6 +69,19 @@ def list_sounds() -> dict:
                 if prefix == '/user-sounds/' and any(u.startswith('/static/') for u in out[key]):
                     out[key] = [u for u in out[key] if not u.startswith('/static/')]
                 out[key].append(prefix + f.name)
+    return out
+
+
+def list_videos() -> dict:
+    """Animations vidéo : web/videos (fournies) puis data/videos (les vôtres, prioritaires).
+    Nom du fichier = moment : award_hat_trick.mp4, award.mp4 (tous les awards), game_start.mp4,
+    winner.mp4, next_player.mp4."""
+    out = {}
+    for base, prefix in ((WEB / 'videos', '/static/videos/'), (USER_VIDEOS, '/user-videos/')):
+        if base.exists():
+            for f in sorted(base.iterdir()):
+                if f.suffix.lower() in VIDEO_EXT:
+                    out[f.stem.lower()] = prefix + f.name
     return out
 
 
@@ -118,13 +133,17 @@ class Hub:
 
     def info(self, client=None):
         sounds = list_sounds()
+        videos = list_videos()
         if getattr(client, 'transport', 'ws') == 'bt':
-            # l'appli n'a que les sons fournis (embarqués) : vos sons de data/sounds restent sur la borne
+            # l'appli n'a que les sons et vidéos fournis (embarqués) : les vôtres restent sur la borne
             sounds = {k: [u for u in v if u.startswith('/static/')] for k, v in sounds.items()}
             sounds = {k: v for k, v in sounds.items() if v}
+            embedded = {f.stem.lower(): '/static/videos/' + f.name for f in sorted((WEB / 'videos').glob('*'))
+                        if f.suffix.lower() in VIDEO_EXT} if (WEB / 'videos').exists() else {}
+            videos = embedded
         return {'t': 'info', 'version': __version__, 'zones': ZONES, 'presets': self.session.presets,
                 'categories': self.session.cats, 'system': SYSTEM_ITEMS, 'urls': lan_urls(self.port),
-                'sounds': sounds, 'hw': self.hw_status,
+                'sounds': sounds, 'videos': videos, 'hw': self.hw_status,
                 'transport': getattr(client, 'transport', 'ws')}
 
     async def preview_loop(self):
@@ -288,6 +307,8 @@ def build_app(args) -> web.Application:
     app.router.add_static('/static/', WEB)
     USER_SOUNDS.mkdir(parents=True, exist_ok=True)
     app.router.add_static('/user-sounds/', USER_SOUNDS)
+    USER_VIDEOS.mkdir(parents=True, exist_ok=True)
+    app.router.add_static('/user-videos/', USER_VIDEOS)
 
     async def on_start(app):
         loop = asyncio.get_event_loop()

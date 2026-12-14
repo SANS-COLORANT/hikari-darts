@@ -25,6 +25,7 @@ DEFAULT_SETTINGS = {
     'auto_next': 0,             # secondes avant joueur suivant automatique (0 = bouton)
     'nav_board': True,          # viser la cible pour naviguer dans les menus
     'quality': 'high',          # high | low (Pi 3 : moins d'effets à l'écran)
+    'videos': 'auto',           # animations vidéo : auto | over (superposées) | full (plein écran) | off
     'led_preview': True,        # montrer la cible virtuelle avec l'état des LED
     'attract_leds': True,       # animation LED en attente
     'idle_minutes': 10,         # extinction des LED après inactivité sur l'accueil (0 = jamais)

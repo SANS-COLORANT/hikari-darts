@@ -231,7 +231,13 @@ ni Wi-Fi ni internet ne sont nécessaires, le téléphone garde sa connexion hab
 
 ## 6. Vos sons
 
-Déposez des fichiers `.mp3`, `.ogg` ou `.wav` dans `data/sounds/`. Ils remplacent les sons synthétisés.
+Les animations (awards, GAME ON, WINNER, changement de joueur) ont leurs sons fournis dans
+`web/sounds/` : effets calés sur les vidéos et voix d'annonceur en anglais. Ils sont fabriqués par
+`tools/sons/generer_sons.py` à partir des voix de `tools/sons/voix/` (voix Windows « Microsoft Mark »,
+générées par `tools/sons/voix_windows.ps1` ; une autre voix : `-Voix "Microsoft David"`).
+
+Déposez vos propres fichiers `.mp3`, `.ogg` ou `.wav` dans `data/sounds/` : ils remplacent les sons
+fournis et synthétisés (par exemple de vraies annonces enregistrées).
 Plusieurs variantes possibles : `award_1.mp3`, `award_2.mp3`… (tirage au hasard).
 
 | Fichier | Quand |
@@ -245,6 +251,32 @@ Plusieurs variantes possibles : `award_1.mp3`, `award_2.mp3`… (tirage au hasar
 | `move`, `ok`, `error`, `tick`, `mole_pop`, `mole_hit` | menus, roulette, taupes |
 
 Les fichiers sont lus par l'écran qui joue le son (la borne, ou la tablette s'il n'y a pas de borne).
+
+### Animations vidéo
+
+Les grands moments s'affichent en vidéo, comme sur les bornes de bar : awards, début de partie,
+victoire et changement de joueur. Les vidéos fournies (`web/videos/`) sont calculées dans Blender
+par `tools/blender/hikari_animations.py`, puis finies (halo lumineux, encodage) par
+`tools/videos/finaliser.py`. Le Raspberry les décode avec sa puce vidéo : elles coûtent presque rien,
+même sur un Pi 3. La borne écrit par-dessus ce qui change (nom du joueur, nom du jeu, gagnant).
+
+| Fichier | Quand | Texte écrit par la borne |
+|---|---|---|
+| `award_ton80.mp4`, `award_hat_trick.mp4`… (mêmes noms que les sons) | award | nom du joueur |
+| `award.mp4` | tout award sans vidéo dédiée | nom de l'award et du joueur |
+| `game_start.mp4` | début de partie | nom du jeu |
+| `winner.mp4` | fin de partie | gagnant |
+| `next_player.mp4` | changement de joueur | nom du joueur |
+
+- Vos propres vidéos : déposez-les dans `data/videos/` avec ces noms, elles remplacent les fournies.
+  Format conseillé : MP4 H.264, 1280 × 720, 30 images/s, fond noir.
+- *Réglages > Animations vidéo* : **Superposées** (le noir devient transparent, le jeu reste visible
+  dessous), **Plein écran** (plus léger), **Automatique** (plein écran sur la borne d'un Pi 3,
+  superposées ailleurs) ou **Non** (animations dessinées à l'écran, comme avant).
+- Refaire ou modifier les animations :
+  `blender -b --python tools/blender/hikari_animations.py -- --out rendus [--only award_ton80]`,
+  puis `python3 tools/videos/finaliser.py rendus web/videos`. Chaque animation est aussi enregistrée
+  en `.blend` pour être retouchée à la main.
 
 ## 7. Fichiers
 

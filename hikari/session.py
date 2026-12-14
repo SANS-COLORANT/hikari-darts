@@ -46,6 +46,7 @@ SETTINGS_ROWS = [
     ('auto_next', 'Joueur suivant', [0, 2, 3, 5, 8], 'auto'),
     ('nav_board', 'Naviguer avec la cible', [True, False], 'bool'),
     ('quality', 'Effets à l\'écran', ['high', 'low'], 'quality'),
+    ('videos', 'Animations vidéo', ['auto', 'over', 'full', 'off'], 'videos'),
     ('led_preview', 'Cible virtuelle à l\'écran', [True, False], 'bool'),
     ('attract_leds', 'Animation LED en attente', [True, False], 'bool'),
     ('idle_minutes', 'Extinction LED en attente', [0, 5, 10, 20, 30], 'minutes'),
@@ -74,6 +75,9 @@ def _fmt(kind, v):
         return 'Oui' if v else 'Non'
     if kind == 'quality':
         return {'high': 'Complets', 'low': 'Allégés (Pi 3)'}.get(v, v)
+    if kind == 'videos':
+        return {'auto': 'Automatique', 'over': 'Superposées', 'full': 'Plein écran (léger)',
+                'off': 'Non'}.get(v, v)
     if kind == 'minutes':
         return 'Jamais' if not v else f'{v} min'
     return str(v)
@@ -974,7 +978,7 @@ class Session:
         now = self.now()
         st = {'screen': self.screen, 'cursor': dict(self.cursor), 'toast': self.toast,
               'settings_public': {k: self.settings.get(k) for k in ('volume', 'quality', 'led_preview', 'nav_board',
-                                                                    'auto_next')}}
+                                                                    'auto_next', 'videos')}}
         s = self.screen
         if s in ('setup', 'game', 'results'):
             st['setup'] = self.setup_state()

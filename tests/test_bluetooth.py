@@ -301,3 +301,29 @@ def test_bridge_against_fake_bluez():
     finally:
         daemon.terminate()
         os.unlink(conf.name)
+
+
+def test_videos_listed_and_bt_gets_embedded_only(tmp_path, monkeypatch):
+    """Vidéos : celles de data/videos remplacent les fournies ; l'appli Bluetooth n'a que les fournies."""
+    from hikari import server
+    web_v = tmp_path / 'web' / 'videos'
+    user_v = tmp_path / 'data' / 'videos'
+    web_v.mkdir(parents=True)
+    user_v.mkdir(parents=True)
+    (web_v / 'award_ton80.mp4').write_bytes(b'x')
+    (web_v / 'winner.mp4').write_bytes(b'x')
+    (user_v / 'winner.mp4').write_bytes(b'x')
+    (user_v / 'notes.txt').write_text('pas une vidéo')
+    monkeypatch.setattr(server, 'WEB', tmp_path / 'web')
+    monkeypatch.setattr(server, 'USER_VIDEOS', user_v)
+    v = server.list_videos()
+    assert v == {'award_ton80': '/static/videos/award_ton80.mp4', 'winner': '/user-videos/winner.mp4'}
+
+    class Bt:
+        transport = 'bt'
+    hub = server.Hub.__new__(server.Hub)
+    hub.session = type('S', (), {'presets': [], 'cats': []})()
+    hub.port, hub.hw_status = 8080, {}
+    info = hub.info(Bt())
+    assert info['videos'] == {'award_ton80': '/static/videos/award_ton80.mp4', 'winner': '/static/videos/winner.mp4'}
+    assert hub.info()['videos']['winner'] == '/user-videos/winner.mp4'

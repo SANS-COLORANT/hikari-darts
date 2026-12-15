@@ -781,7 +781,7 @@ def scene_white_horse(q):
             node.inputs[1].keyframe_insert('default_value', frame=f_)
     area('ContreJour', (0, 12, 9), (-125, 0, 0), 3000, (0.7, 0.85, 1.0), 6)
     area('Cle', (-6, -6, 9), (55, 0, -40), 1200, (1.0, 0.95, 0.9), 5)
-    TC = Vector((0, 0.5, 7.0))
+    TC = Vector((0, 0.5, 6.5))
     t, land = finale('WHITE\nHORSE', TC, 64, metal='chrome', neon=CYAN, frm=(0, 0, 12), max_w=7.6, accent=CYAN, accent2=WHITE,
                      warm=False, ring_col=CYAN, spark_cols=(CYAN, WHITE), stagger=2, dur=12, order='center')
     rain_from_plane('Neige', confetti_coll('Etoiles', (WHITE, CYAN, (0.8, 0.9, 1.0))), 60, 150, 300, (0, 2, 13), (20, 8), 100,
@@ -2199,7 +2199,7 @@ def scene_winner(q):
                                          (150, (6, 28, 14), [YELLOW, WHITE]))):
         firework(loc, fr, cols, count=900, speed=11, life=55, gravity=0.3, drag=0.5, size=0.05, seed=180 + j, strength=16,
                  light=5000)
-    TC = Vector((0, 1.5, 7.0))
+    TC = Vector((0, 1.5, 6.1))
     t, land = finale('WINNER', TC, 24, metal='gold', neon=MAGENTA, frm=(0, 0, 14), spin=(0, 0, 0), max_w=8.4, accent=MAGENTA,
                      accent2=ORANGE, warm=True, ring_col=YELLOW, spark_cols=(YELLOW, WHITE), stagger=2, dur=12, end=frames,
                      glints=[(56, 74), (110, 128)], studio=16)
@@ -2210,7 +2210,7 @@ def scene_winner(q):
         a = math.radians(-14 + 28 * i / 6)
         pts.append((fr, (math.sin(a) * 11, 3 - math.cos(a) * 11, 4.6 + 0.2 * math.sin(i))))
     key(cam, 'location', pts, 'BEZIER')
-    tgt.location = (0, 3, 4.4)
+    tgt.location = (0, 3, 4.15)
     fade_io(sc, frames, fade_in=3, fade_out=12)
     return sc
 

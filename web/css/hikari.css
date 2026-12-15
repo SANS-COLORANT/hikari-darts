@@ -308,7 +308,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .vk-award.gen .vfx-text small { margin-top: 390px; }
 .vk-next .vfx-text { top: 39%; animation-delay: .25s; }
 .vk-next .vfx-text b { font-size: 170px; }
-.vk-winner .vfx-text { top: 29%; gap: 10px; animation-delay: 1.5s; }
+.vk-winner .vfx-text { top: 37%; gap: 8px; animation-delay: 1.5s; }
 .vk-winner .vfx-text b { font-size: 100px; }
 .vk-start .vfx-text { top: 80%; animation-delay: 2.0s; }
 .lowfx .vfx-text b, .lowfx .vfx-text small { text-shadow: none; }

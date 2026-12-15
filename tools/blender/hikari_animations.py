@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 
 import hk_scenes  # noqa: E402
 
-IMAGES = 'images2'   # dossier des images du rendu final (images/ = essais précédents)
+IMAGES = 'images3'   # dossier des images du rendu (images/, images2/ = rendus précédents)
 
 
 def log(msg):

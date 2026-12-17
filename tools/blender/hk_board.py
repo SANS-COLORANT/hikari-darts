@@ -17,7 +17,7 @@ import random
 
 import bmesh
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 import hk_kit as K
 from hk_kit import active, area, camera, empty, hexc, key, link, mat, spot
@@ -434,7 +434,7 @@ def wave_from(origin, radius, width=0.035, color=LED_CYAN, peak=2.2):
 
 
 # ---------------------------------------------------------------------- décor : bar lounge
-def lounge(board_loc, dim=1.0):
+def lounge(board_loc, dim=1.0, haze=0.035):
     """dim < 1 : bar plus sombre, les LED de la cible ressortent (animation)."""
     # mur en lattes de noyer sur feutre noir
     felt = mat('Feutre', (0.004, 0.004, 0.005), rough=0.9)
@@ -498,7 +498,7 @@ def lounge(board_loc, dim=1.0):
     nt = vm.node_tree
     nt.nodes.remove(nt.nodes.get('Principled BSDF'))
     pv = nt.nodes.new('ShaderNodeVolumePrincipled')
-    pv.inputs['Density'].default_value = 0.035
+    pv.inputs['Density'].default_value = haze
     pv.inputs['Anisotropy'].default_value = 0.55
     nt.links.new(pv.outputs['Volume'], nt.nodes.get('Material Output').inputs['Volume'])
     v.data.materials.append(vm)
@@ -934,4 +934,374 @@ def scene_hattrick(quality):
     return sc
 
 
-SCENES = {'cible_reel': scene_cible, 'demo_cible': scene_demo, 'demo_hattrick': scene_hattrick}
+# ---------------------------------------------------------------------- démo explosion : THREE IN THE BLACK
+def tau_of(f):
+    """Temps de la simulation selon l'image : normal, figé (bullet time), rembobiné, puis cible reformée."""
+    if f < 40:
+        return float(f)
+    frozen = 39.0 + (f - 40) * 0.04
+    if f < 95:
+        return frozen
+    if f < 135:
+        u = (f - 95) / 39.0
+        e = u * u * (3 - 2 * u)
+        top = 39.0 + 54 * 0.04
+        return top + (29.0 - top) * e
+    return 29.0
+
+
+FEU_DENS = float(os.environ.get('HK_FEU_DENS', 40))   # densité de fumée au cœur (Cycles 5 : il en faut beaucoup)
+FEU_EK = float(os.environ.get('HK_FEU_EK', 420))      # émission au cœur : radiance vue ≈ émission / densité
+
+
+def fireball_material():
+    """Boule de feu volumétrique : bruit 4D qui évolue, couleur de corps noir (flamme réelle), fumée qui gagne."""
+    m = bpy.data.materials.new('BouleDeFeu')
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.remove(nt.nodes.get('Principled BSDF'))
+    out = nt.nodes.get('Material Output')
+    # coordonnées normalisées (P - centre) / rayon : calculées en espace monde, sans dépendre de l'espace objet
+    geo = _n(nt, 'ShaderNodeNewGeometry', -1900, 100)
+    oi = _n(nt, 'ShaderNodeObjectInfo', -1900, -100)
+    rad = _n(nt, 'ShaderNodeValue', -1900, -300)
+    rad.name = 'Rad'
+    inv = _n(nt, 'ShaderNodeMath', -1700, -300, operation='DIVIDE')
+    inv.inputs[0].default_value = 1.0
+    nt.links.new(rad.outputs[0], inv.inputs[1])
+    rel = _n(nt, 'ShaderNodeVectorMath', -1700, 0, operation='SUBTRACT')
+    nt.links.new(geo.outputs['Position'], rel.inputs[0])
+    nt.links.new(oi.outputs['Location'], rel.inputs[1])
+    q = _n(nt, 'ShaderNodeVectorMath', -1500, 0, operation='SCALE')
+    nt.links.new(rel.outputs['Vector'], q.inputs[0])
+    nt.links.new(inv.outputs[0], q.inputs['Scale'])
+    ln = _n(nt, 'ShaderNodeVectorMath', -1200, 200, operation='LENGTH')
+    nt.links.new(q.outputs['Vector'], ln.inputs[0])
+    wob = _n(nt, 'ShaderNodeMath', -1100, 300, operation='MULTIPLY_ADD')     # rayon + (bruit - 0,5) × 0,8
+    wob.inputs[1].default_value = 0.8
+    wob.inputs[2].default_value = -0.4
+    pert = _n(nt, 'ShaderNodeMath', -1050, 200, operation='ADD')
+    nt.links.new(ln.outputs['Value'], pert.inputs[0])
+    nt.links.new(wob.outputs[0], pert.inputs[1])
+    fall = _n(nt, 'ShaderNodeMapRange', -1000, 200)
+    fall.inputs['From Min'].default_value, fall.inputs['From Max'].default_value = 0.15, 0.95
+    fall.inputs['To Min'].default_value, fall.inputs['To Max'].default_value = 1.0, 0.0
+    nt.links.new(pert.outputs[0], fall.inputs['Value'])
+    evo = _n(nt, 'ShaderNodeValue', -1400, -300)
+    evo.name = 'Evo'
+    nz = _n(nt, 'ShaderNodeTexNoise', -1000, -100, noise_dimensions='4D')
+    nz.inputs['Scale'].default_value = 3.0
+    nz.inputs['Detail'].default_value = 6.0
+    nz.inputs['Roughness'].default_value = 0.58
+    nt.links.new(q.outputs['Vector'], nz.inputs['Vector'])
+    nt.links.new(evo.outputs[0], nz.inputs['W'])
+    nt.links.new(nz.outputs['Fac'], wob.inputs[0])
+    nd = _n(nt, 'ShaderNodeMapRange', -800, -100)
+    nd.inputs['From Min'].default_value, nd.inputs['From Max'].default_value = 0.42, 0.62
+    nt.links.new(nz.outputs['Fac'], nd.inputs['Value'])
+    dens_shape = _n(nt, 'ShaderNodeMath', -600, 100, operation='MULTIPLY')
+    nt.links.new(fall.outputs['Result'], dens_shape.inputs[0])
+    nt.links.new(nd.outputs['Result'], dens_shape.inputs[1])
+    dk = _n(nt, 'ShaderNodeValue', -800, 300)
+    dk.name = 'Dens'
+    dens = _n(nt, 'ShaderNodeMath', -400, 100, operation='MULTIPLY')
+    nt.links.new(dens_shape.outputs[0], dens.inputs[0])
+    nt.links.new(dk.outputs[0], dens.inputs[1])
+    # température : poches de cœur chaudes, bords froids ; « Heat » baisse avec le temps
+    core = _n(nt, 'ShaderNodeMapRange', -400, -150)
+    core.inputs['From Min'].default_value, core.inputs['From Max'].default_value = 0.18, 0.58
+    nt.links.new(dens_shape.outputs[0], core.inputs['Value'])
+    hot = _n(nt, 'ShaderNodeMath', -250, -150, operation='POWER')
+    nt.links.new(core.outputs['Result'], hot.inputs[0])
+    hot.inputs[1].default_value = 2.0
+    heat = _n(nt, 'ShaderNodeValue', -600, -350)
+    heat.name = 'Heat'
+    bi = _n(nt, 'ShaderNodeMath', -100, -250, operation='MULTIPLY')
+    nt.links.new(hot.outputs[0], bi.inputs[0])
+    nt.links.new(heat.outputs[0], bi.inputs[1])
+    bi2 = _n(nt, 'ShaderNodeMath', 50, -250, operation='MULTIPLY')
+    nt.links.new(bi.outputs[0], bi2.inputs[0])
+    bi2.inputs[1].default_value = FEU_EK
+    tcol = _n(nt, 'ShaderNodeMath', -100, -450, operation='MULTIPLY')      # couleur : jaune au début, rouge en refroidissant
+    tcol.use_clamp = True
+    nt.links.new(bi.outputs[0], tcol.inputs[0])
+    tcol.inputs[1].default_value = 2.2
+    ramp = _n(nt, 'ShaderNodeValToRGB', 50, -450)                  # palette de flamme : rouge sombre -> orange -> jaune
+    els = ramp.color_ramp.elements
+    els[0].position, els[0].color = 0.0, (0.15, 0.01, 0.0, 1)
+    els[1].position, els[1].color = 1.0, (1.0, 0.75, 0.25, 1)
+    e2 = els.new(0.35)
+    e2.color = (0.85, 0.12, 0.0, 1)
+    e3 = els.new(0.7)
+    e3.color = (1.0, 0.38, 0.03, 1)
+    nt.links.new(tcol.outputs[0], ramp.inputs['Fac'])
+    pv = _n(nt, 'ShaderNodeVolumePrincipled', 250, 0)
+    pv.inputs['Color'].default_value = (0.018, 0.016, 0.015, 1)
+    pv.inputs['Anisotropy'].default_value = 0.25
+    for nom in ('Density Attribute', 'Temperature Attribute'):   # maillage : pas d'attribut de grille à multiplier
+        if nom in pv.inputs:
+            pv.inputs[nom].default_value = ''
+    nt.links.new(dens.outputs[0], pv.inputs['Density'])
+    nt.links.new(bi2.outputs[0], pv.inputs['Emission Strength'])
+    nt.links.new(ramp.outputs['Color'], pv.inputs['Emission Color'])
+    nt.links.new(pv.outputs['Volume'], out.inputs['Volume'])
+    return m
+
+
+def shock_material():
+    """Onde de choc : bulle de « verre » à peine plus dense que l'air (déforme le décor) + liseré lumineux."""
+    m = bpy.data.materials.new('OndeDeChoc')
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.remove(nt.nodes.get('Principled BSDF'))
+    out = nt.nodes.get('Material Output')
+    gl = _n(nt, 'ShaderNodeBsdfGlass', -400, 100)
+    gl.inputs['IOR'].default_value = 1.05
+    gl.inputs['Roughness'].default_value = 0.0
+    tr = _n(nt, 'ShaderNodeBsdfTransparent', -400, -100)
+    vis = _n(nt, 'ShaderNodeValue', -600, 300)
+    vis.name = 'Vis'
+    mix = _n(nt, 'ShaderNodeMixShader', -150, 0)
+    nt.links.new(vis.outputs[0], mix.inputs['Fac'])
+    nt.links.new(tr.outputs[0], mix.inputs[1])
+    nt.links.new(gl.outputs[0], mix.inputs[2])
+    lw = _n(nt, 'ShaderNodeLayerWeight', -600, -300)
+    lw.inputs['Blend'].default_value = 0.12
+    em = _n(nt, 'ShaderNodeEmission', -400, -300)
+    em.inputs['Color'].default_value = (1.0, 0.55, 0.2, 1)
+    rim = _n(nt, 'ShaderNodeMath', -400, -500, operation='MULTIPLY')
+    nt.links.new(lw.outputs['Facing'], rim.inputs[0])
+    nt.links.new(vis.outputs[0], rim.inputs[1])
+    nt.links.new(rim.outputs[0], em.inputs['Strength'])
+    add = _n(nt, 'ShaderNodeAddShader', 50, -100)
+    nt.links.new(mix.outputs[0], add.inputs[0])
+    nt.links.new(em.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], out.inputs['Surface'])
+    not_a_lamp = K.not_a_lamp
+    not_a_lamp(m)
+    return m
+
+
+def scene_explosion(quality):
+    """THREE IN THE BLACK (6 s) : surcharge, explosion volumétrique + onde de choc, temps figé autour de l'explosion,
+    rembobinage (la cible se reforme), néon dans le bar."""
+    N = 180
+    sc = K.reset(N, quality, world=(0.002, 0.002, 0.003), world_strength=1.0)
+    sc.frame_end = N
+    sc.cycles.volume_step_rate = 1.0
+    sc.cycles.volume_biased = True        # Cycles 5 : sans ça, la densité procédurale est sous-estimée (fumée trop fine)
+    sc.cycles.transmission_bounces = 4
+    root, zones = build_board()
+    lounge(tuple(root.location), dim=0.45, haze=0.010)
+    chips = led_pcb(root, zones)
+    rnd = random.Random(11)
+    # chaque segment pivote sur son propre centre
+    centers = {}
+    for z, o in zones.items():
+        c = zone_center(z) if z not in ('DB', 'SB') else Vector((0, 0, 0))
+        o.data.transform(Matrix.Translation(-c))
+        o.location = c
+        centers[z] = c.copy()
+    mats = {}
+    bull = zones['DB']
+    spots = [Vector((-0.0050, 0.0030, 0)), Vector((0.0052, 0.0022, 0)), Vector((0.0002, -0.0056, 0))]
+    rigs = [dart_rig(f'Flechette{k}', mats, root, bull, None, None, 0, 0, tilt, yaw, roll, point=spots[k])
+            for k, (tilt, yaw, roll) in enumerate(((10, -6, 15), (12, 6, 55), (6, 0, 95)))]
+    fly(rigs[2][1], 7, 14, 1.4, frames=N)
+
+    # trajectoires des segments (dans le repère de la cible : Z = vers la salle, -Y = vers le sol)
+    traj = {}
+    for z, o in zones.items():
+        c = centers[z]
+        d = c.normalized() if c.length > 1e-6 else Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), 0)).normalized()
+        vr = rnd.uniform(0.8, 1.5) * (0.6 if z in ('DB', 'SB') else 1.0)
+        vz = rnd.uniform(0.9, 2.0) * (1.4 if z in ('DB', 'SB') else 1.0)
+        w = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))).normalized() * rnd.uniform(5, 13)
+        traj[z] = (c, d * vr + Vector((0, 0, vz)), w, rnd.uniform(0, 6.28))
+
+    def seg_pose(z, tau):
+        c, v, w, ph = traj[z]
+        if tau <= 30:
+            amp = 0.0 if tau < 14 else 0.0016 * (tau - 14) / 16
+            return c + Vector((0, 0, amp * math.sin(tau * 2.7 + ph))), Vector((0, 0, 0))
+        t = (tau - 30) / 30.0
+        k = 1.3
+        q = (1 - math.exp(-k * t)) / k
+        p = c + v * q + Vector((0, -0.5 * 3.2 * t * t, 0))
+        return p, w * q
+
+    for f in range(1, N + 1):
+        tau = tau_of(f)
+        for z, o in zones.items():
+            p, r = seg_pose(z, tau)
+            o.location = p
+            o.rotation_euler = (r.x, r.y, r.z)
+            o.keyframe_insert('location', frame=f)
+            o.keyframe_insert('rotation_euler', frame=f)
+    for o in zones.values():
+        K.interp(o, 'LINEAR')
+
+    # lumière des segments et du circuit
+    def light(z, f):
+        tau = tau_of(f)
+        rz = zone_center(z).length
+        if f >= 135:                                                         # cible reformée : couronnes or/magenta
+            ring, _ = zone_ring_num(z)
+            if f < 141:
+                return (LED_GOLD, 2.2 * math.exp(-(f - 135) / 2.5))
+            if ring in ('DB', 'SB'):
+                return (LED_GOLD, 1.4)
+            if ring in ('D', 'T'):
+                return (LED_MAGENTA if ring == 'T' else LED_GOLD, 0.7 + 0.25 * math.sin(f * 0.3 + rz * 40))
+            return (LED_CYAN, 0.0)
+        if tau < 14:
+            return (LED_CYAN, 0.03)
+        if tau <= 30:                                                        # la lumière converge vers le bull
+            front = 0.21 - (tau - 14) * 0.0135
+            v = 1.4 * math.exp(-((rz - front) / 0.025) ** 2)
+            if z in ('DB', 'SB'):
+                v = max(v, 0.6 + 2.4 * (tau - 14) / 16)
+                return ((1.0, 0.85, 0.6), v)
+            return (LED_GOLD, v)
+        t = tau - 30                                                         # braises qui refroidissent
+        return ((1.0, 0.30, 0.05), 2.2 * math.exp(-t / 9.0) + 0.35)
+    bake_lights({z: [o] for z, o in zones.items()}, light, N)
+
+    def chip_light(z, f):
+        tau = tau_of(f)
+        if f >= 135 or tau < 30:
+            return (LED_CYAN, 0.0)
+        return ((1.0, 0.25, 0.05), 0.8 + 0.3 * math.sin(f * 1.7 + len(z)))
+    bake_lights(chips, chip_light, N)
+
+    # boule de feu, onde de choc, flash, étincelles, éclats
+    B = to_world(root, Vector((0, 0, 0.06)))
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=48, ring_count=24, location=tuple(B))
+    fb = active()
+    fb.name = 'BouleDeFeu'
+    fbm = fireball_material()
+    fb.data.materials.append(fbm)
+    fb.visible_shadow = False
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=64, ring_count=32, location=tuple(B))
+    sh = active()
+    sh.name = 'OndeDeChoc'
+    shm = shock_material()
+    sh.data.materials.append(shm)
+    sh.visible_shadow = False
+    lt = K.point('Explosion', tuple(B + Vector((0, -0.15, 0))), 0, (1.0, 0.55, 0.22), radius=0.0)
+    for owner, attr in ((lt, 'visible_camera'), (lt, 'visible_glossy'), (lt.data, 'use_camera'), (lt.data, 'visible_camera')):
+        try:
+            setattr(owner, attr, False)          # la lampe éclaire mais ne se voit pas (selon la version de Blender)
+        except (AttributeError, TypeError):
+            pass
+    sparks_m = K.not_a_lamp(K.light_mat('Etincelle', (1.0, 0.62, 0.22), 40.0))
+    chip_m = mat('Eclat', (0.01, 0.01, 0.012), rough=0.4)
+    sparks = []
+    for i in range(140):
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=rnd.uniform(0.0016, 0.0034), subdivisions=1, location=tuple(B))
+        o = active()
+        o.data.materials.append(sparks_m)
+        d = Vector((rnd.gauss(0, 1), -abs(rnd.gauss(0.7, 0.6)), rnd.gauss(0.15, 1))).normalized()
+        sparks.append((o, d * rnd.uniform(3.5, 10.0), 0.0))
+    for i in range(50):
+        bpy.ops.mesh.primitive_cone_add(vertices=3, radius1=rnd.uniform(0.006, 0.016), depth=0.004, location=tuple(B))
+        o = active()
+        o.data.materials.append(chip_m)
+        d = Vector((rnd.gauss(0, 1), -abs(rnd.gauss(0.6, 0.5)), rnd.gauss(0, 1))).normalized()
+        sparks.append((o, d * rnd.uniform(1.5, 4.5), rnd.uniform(6, 16)))
+    evo, dens, heat, radv = (fbm.node_tree.nodes[n].outputs[0] for n in ('Evo', 'Dens', 'Heat', 'Rad'))
+    vis = shm.node_tree.nodes['Vis'].outputs[0]
+    for f in range(1, N + 1):
+        tau = tau_of(f)
+        t = max(0.0, tau - 30)
+        on = tau > 30
+        # avant la détonation : boule et onde cachées (un volume minuscule fait planter le rendu)
+        r = max(0.02, 0.42 * (1 - math.exp(-t / 3.5)) + 0.012 * t)
+        fb.scale = (r, r * 0.92, r)
+        fb.location = B + Vector((0, -0.09 * min(t, 12) / 12, 0.012 * t))
+        fb.hide_render = sh.hide_render = not on
+        fb.keyframe_insert('scale', frame=f)
+        fb.keyframe_insert('location', frame=f)
+        fb.keyframe_insert('hide_render', frame=f)
+        sh.keyframe_insert('hide_render', frame=f)
+        evo.default_value = tau * 0.07
+        heat.default_value = math.exp(-t / 8.0) if on else 0.0
+        dens.default_value = FEU_DENS if on else 0.0
+        radv.default_value = r
+        for sock in (evo, heat, dens, radv):
+            sock.keyframe_insert('default_value', frame=f)
+        rs = max(0.02, 0.72 * (1 - math.exp(-t / 2.6)))
+        sh.scale = (rs, rs, rs)
+        sh.keyframe_insert('scale', frame=f)
+        vis.default_value = (0.85 * math.exp(-max(0.0, t - 6) / 10.0)) if on else 0.0
+        vis.keyframe_insert('default_value', frame=f)
+        lt.data.energy = (1800 * math.exp(-t / 2.2) + 20 * math.exp(-t / 12)) if on else 0.0
+        lt.data.keyframe_insert('energy', frame=f)
+        tt_ = t / 30.0
+        for o, v, spin in sparks:
+            o.hide_render = not on
+            o.keyframe_insert('hide_render', frame=f)
+            if not on:
+                o.location = B
+                o.scale = (1, 1, 1)
+            else:
+                kd = 2.6 if spin == 0 else 1.6
+                q = (1 - math.exp(-kd * tt_)) / kd
+                o.location = B + v * q + Vector((0, 0, -0.5 * 4.0 * tt_ * tt_))
+                o.scale = (1, 1, 1)
+                o.rotation_euler = (spin * q * 3, spin * q * 2, spin * q)
+            o.keyframe_insert('location', frame=f)
+            o.keyframe_insert('scale', frame=f)
+            if spin:
+                o.keyframe_insert('rotation_euler', frame=f)
+    for o in [fb, sh] + [x[0] for x in sparks]:
+        K.interp(o, 'LINEAR')
+    for nt_owner in (fbm, shm):
+        K.interp(nt_owner.node_tree, 'LINEAR')
+
+    neon_m = K.light_mat('NeonBLACK', (1.0, 0.62, 0.18), 0.0)
+    tx = text('Neon3BLACK', '3 IN THE BLACK', 0.13, neon_m, None, font='Saira-BlackItalic.ttf', bevel=0.004, fill='NONE', bevel_res=3)
+    tx.location = (-0.80, 0.012, 1.64)
+    tx.rotation_euler = (math.radians(90), 0, 0)
+    K.key_socket(neon_m, K.emit_socket(neon_m),
+                 [(1, 0.0), (141, 0.0), (142, 3.0), (143, 0.2), (145, 4.0), (146, 0.5), (148, 5.0), (180, 5.0)], mode='CONSTANT')
+
+    # caméras : 1 surcharge + explosion (1-39), 2 temps figé en orbite (40-94), 3 rembobinage (95-135), 4 bar (136-180)
+    C = to_world(root, Vector((0, 0, 0)))
+    cam1, t1 = camera((0.34, -0.86, 1.72), (C.x, C.y, C.z), lens=45, fstop=3.2)
+    pts = [(1, (0.34, -0.86, 1.72)), (29, (0.28, -0.74, 1.73))]
+    rs_ = random.Random(3)
+    for f in range(30, 40):
+        a = 0.018 * math.exp(-(f - 30) / 4)
+        pts.append((f, (0.28 + 0.06 * (f - 30) / 9 + rs_.uniform(-a, a), -0.74 - 0.10 * (f - 30) / 9 + rs_.uniform(-a, a),
+                        1.73 + rs_.uniform(-a, a))))
+    key(cam1, 'location', pts, 'LINEAR')
+    cam1.data.dof.focus_object = None
+    cam1.data.dof.focus_distance = 0.82
+    cam1.data.clip_start = 0.01
+    orbit = []
+    for f in (40, 58, 76, 94):
+        th = math.radians(38 - (f - 40) * 1.45)
+        rr = 1.05 - (f - 40) * 0.004
+        orbit.append((f, (C.x + rr * math.sin(th), C.y - rr * math.cos(th) - 0.15, C.z + 0.10 - (f - 40) * 0.002)))
+    cam2, t2 = camera(orbit[0][1], (C.x, C.y - 0.22, C.z + 0.02), lens=26, fstop=4.5)
+    key(cam2, 'location', orbit, 'BEZIER')
+    cam2.data.dof.focus_object = t2
+    cam2.data.clip_start = 0.01
+    cam3, t3 = camera((0.05, -1.15, 1.74), (C.x, C.y - 0.15, C.z), lens=30, fstop=5)
+    key(cam3, 'location', [(95, (0.05, -1.15, 1.74)), (135, (0.12, -0.95, 1.73))], 'BEZIER')
+    cam3.data.dof.focus_object = t3
+    cam3.data.clip_start = 0.01
+    cam4, t4 = camera((0.50, -1.00, 1.64), (-0.18, 0.0, 1.76), lens=34, fstop=2.8)
+    key(cam4, 'location', [(136, (0.50, -1.00, 1.64)), (180, (0.66, -1.24, 1.62))], 'BEZIER', 'EASE_OUT')
+    cam4.data.dof.focus_object = root
+    cam4.data.clip_start = 0.01
+    for f, c in ((1, cam1), (40, cam2), (95, cam3), (136, cam4)):
+        sc.timeline_markers.new(f'plan{f}', frame=f).camera = c
+    sc.camera = cam1
+    K.fade_io(sc, N, fade_in=3, fade_out=9)
+    return sc
+
+
+SCENES = {'cible_reel': scene_cible, 'demo_cible': scene_demo, 'demo_hattrick': scene_hattrick,
+          'demo_explosion': scene_explosion}

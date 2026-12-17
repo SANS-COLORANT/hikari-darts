@@ -155,6 +155,75 @@ def s_ton80(voice):
     return finish(m, voice, f(land) + 0.05)
 
 
+def s_ton80_v4(voice):
+    """TON 80 « grand spectacle » (hk_scenes.award_ton80_v4) : ralenti macro 1-24 (ondes 5/11/17), coupe 25,
+    comètes 25-49, impacts T20 50/58/66, surcharge 66-76, explosion 76, lettres 84/87/90/93/96, néon 97,
+    anneaux 98/102, éclats 104-120 et 130-142, feux d'artifice 104/116/128/140."""
+    m = Bus(DUR + 0.3)
+    # plan 1 : ralenti, grave et feutré
+    m.add(drone(f(25), f0=34.0, seed=5), 0.0, 0.42)
+    m.add(whoosh(f(25), seed=81, f0=900, f1=180, width=0.6), 0.0, 0.3, pan=np.linspace(-0.8, 0.5, int(f(25) * SR)))
+    for k, fr in enumerate((5, 11, 17)):                  # ondes de choc dorées au ralenti
+        t_ = tt(0.7)
+        whomp = np.sin(2 * np.pi * np.cumsum(70 * np.exp(-t_ / 0.25) + 28) / SR) * np.exp(-t_ / 0.3)
+        m.add(norm(whomp), f(fr), 0.5 - 0.06 * k)
+        m.add(filt(whoosh(0.6, seed=300 + k, f0=700, f1=200), 'lowpass', 900), f(fr), 0.18)
+    m.add(riser(f(25) - f(10), seed=72), f(10), 0.3)
+    # coupe : accélération brutale
+    m.add(whoosh(0.3, seed=83, f0=7000, f1=900, width=0.35), f(24), 0.55, pan=np.linspace(-0.6, 0.6, int(0.3 * SR)))
+    m.add(impact(seed=25, weight=0.7), f(25), 0.45)
+    # plan 2 : trois comètes, aurores et projecteurs
+    for i, (a, b) in enumerate(((25, 50), (28, 58), (31, 66))):
+        d = f(b) - f(a)
+        m.add(rocket_whistle(d, seed=10 + i, f0=520 + 90 * i, f1=2400 + 200 * i), f(a), 0.3 - 0.04 * i,
+              pan=np.linspace(-0.6 + 0.6 * i, 0, int(d * SR)))
+    m.add(crystal_pad(f(50) - f(25), [72, 76, 79, 83], seed=21), f(25), 0.15)
+    m.add(wind(1.2, seed=9), f(25), 0.12, pan=np.linspace(0.4, -0.4, int(1.2 * SR)))
+    # plan 3 : trois impacts dans le T20, de plus en plus forts (mi, sol, si... -> do au titre)
+    for k, (fr, root) in enumerate(((50, 52), (58, 55), (66, 59))):
+        m.add(dart_thock_big(seed=40 + k), f(fr), 0.7)
+        m.add(boom(seed=50 + k, size=0.8 + 0.2 * k), f(fr), 0.55 + 0.1 * k)
+        stab(root, m, f(fr), gain=0.32 + 0.06 * k, weight=0.6 + 0.15 * k)
+        m.add2(crackle(0.9, rate=200, seed=60 + k), f(fr) + 0.04, 0.16)
+    # surcharge 66-76 : la cible grésille et monte en tension
+    d = f(75) - f(66)                                   # ... puis 1 image de silence avant l'explosion
+    m.add(G.power_up(d) * np.minimum((d - tt(d)) / 0.03, 1), f(66), 0.4)
+    m.add(neon_buzz(d, seed=6) * np.linspace(0.2, 1, int(d * SR)), f(66), 0.22)
+    m.add(snare_roll(d, seed=51, rate=34) * np.linspace(0.3, 1, int(d * SR)), f(66), 0.35)
+    m.add2(crackle(d, rate=320, seed=70, bright=1.4), f(66), 0.25)
+    # explosion 76
+    m.add(boom(seed=3, size=1.7), f(76), 1.0)
+    m.add(thunder(seed=10, dur=2.4), f(76), 0.45)
+    m.add2(glass_shatter(seed=20, dur=1.8), f(76), 0.38)
+    m.add(G.cymbal(2.4, seed=76), f(76), 0.32)
+    m.add2(crackle(2.4, rate=240, seed=77), f(77), 0.3)
+    m.add(riser(f(84) - f(78), seed=79), f(78), 0.28)
+    # plan 4 : cinq lettres qui claquent en rythme (do ré mi sol do)
+    for i, fr in enumerate((84, 87, 90, 93, 96)):
+        m.add(stomp(seed=80 + i), f(fr), 0.45 + 0.04 * i)
+        m.add(brass_chord([60 + n for n in (0, 2, 4, 7, 12)][i:i + 1] + [48 + (0, 2, 4, 7, 12)[i]], 0.16, attack=0.006,
+                          bright=1.3), f(fr), 0.3 + 0.03 * i, pan=-0.6 + 0.3 * i)
+        m.add(glock(note(84 + (0, 2, 4, 7, 12)[i]), 0.4), f(fr) + 0.02, 0.14, pan=-0.6 + 0.3 * i)
+    m.add(switch_clack(seed=24), f(97), 0.3)            # le contour néon s'allume
+    m.add(neon_buzz(1.2, seed=7) * np.exp(-tt(1.2) / 0.5), f(97), 0.1)
+    title_hit(m, f(96), 60, tier=3, money=True)
+    for fr, p in ((98, -0.5), (102, 0.5)):              # anneaux gyroscopiques
+        m.add(whoosh(0.5, seed=fr, f0=2500, f1=5000, width=0.4), f(fr), 0.16, pan=p)
+    for fr in (104, 112, 120, 130, 136, 142):          # éclats en étoile
+        m.add(shimmer(0.6, seed=fr), f(fr), 0.07, pan=np.linspace(-0.5, 0.5, int(0.6 * SR)))
+    for n, fr in enumerate((104, 116, 128, 140)):       # feux d'artifice derrière le titre
+        m.add(boom(seed=30 + n, size=0.75, dist=0.6), f(fr), 0.3, pan=(-0.6, 0.6, -0.2, 0.4)[n])
+        m.add2(crackle(1.3, rate=130, seed=90 + n), f(fr) + 0.2, 0.11)
+    return finish(m, voice, f(85), fade=4.6)
+
+
+def dart_thock_big(seed=1):
+    """Impact de fléchette géante : « tchac » de G.dart_thock grossi par un sub qui plonge."""
+    t = tt(0.6)
+    sub = np.sin(2 * np.pi * np.cumsum(55 * np.exp(-t / 0.06) + 40) / SR) * np.exp(-t / 0.2)
+    return norm(mix(G.dart_thock(seed=seed, weight=1.4), 0.9 * sub))
+
+
 # =============================================================================== bruitages des décors
 def mix(*parts):
     """Additionne des sons mono de longueurs différentes (complète par du silence)."""
@@ -730,7 +799,7 @@ def s_next(voice):
     return G.next_sound()
 
 
-SOUNDS = {'award_ton80': s_ton80, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
+SOUNDS = {'award_ton80': s_ton80, 'award_ton80_v4': s_ton80_v4, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
           'award_three_bed': s_three_bed, 'award_white_horse': s_white_horse, 'award_high_ton': s_high_ton,
           'award_low_ton': s_low_ton, 'award_shanghai': s_shanghai, 'award_jackpot': s_jackpot,
           'award_checkout': s_checkout, 'award_killer': s_killer, 'award_perfect': s_perfect, 'award_half': s_half,
@@ -751,7 +820,7 @@ def main():
     for name, make in SOUNDS.items():
         if only and name not in only:
             continue
-        vname = {'winner': 'win', 'next_player': None}.get(name, name)
+        vname = {'winner': 'win', 'next_player': None, 'award_ton80_v4': 'award_ton80'}.get(name, name)
         p = os.path.join(voices_dir, (vname or '') + '.wav')
         voice = G.announcer(p) if vname and os.path.exists(p) else None
         st = make(voice)

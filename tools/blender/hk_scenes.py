@@ -2262,3 +2262,378 @@ def scene_next_player(q):
 
 
 SCENES['next_player'] = scene_next_player
+
+
+# ===================================================================================== TON 80 — version « grand spectacle »
+def star_glint(name, loc, frame, size=0.9, color=(1.0, 0.92, 0.75), dur=8, strength=40.0):
+    """Éclat en étoile à quatre branches qui apparaît et s'éteint (scintillement sur l'or)."""
+    root = empty(name, loc)
+    m = light_mat(name, color, 0.0, additive=True)
+    for k, (sx, rot) in enumerate(((1.0, 0), (1.0, 90), (0.45, 45), (0.45, 135))):
+        bpy.ops.mesh.primitive_plane_add(size=1.0, rotation=(math.radians(90), math.radians(rot), 0))
+        p = bpy.context.view_layer.objects.active
+        p.scale = (size * sx, size * 0.025, 1)
+        p.data.materials.append(m)
+        p.parent = root
+        p.visible_shadow = False
+    key(root, 'scale', [(frame - 1, (0, 0, 0)), (frame + dur * 0.35, (1, 1, 1)), (frame + dur, (0, 0, 0))], 'BEZIER')
+    key(root, 'rotation_euler', [(frame - 1, (0, math.radians(-20), 0)), (frame + dur, (0, math.radians(25), 0))], 'LINEAR')
+    strength_keys(m, [(frame - 1, 0.0), (frame + dur * 0.35, strength), (frame + dur, 0.0)])
+    return root
+
+
+def aurora(name, loc, width, height, colors, f_end=150, strength=1.2, seed=1):
+    """Rideau d'aurore boréale : grand plan courbe aux bandes verticales lumineuses qui ondulent."""
+    import bmesh
+    bm = bmesh.new()
+    nx, nz = 80, 4
+    vs = [[bm.verts.new((-width / 2 + width * i / nx, math.sin(i / nx * math.pi * 2.2 + seed) * width * 0.08, height * j / nz))
+           for j in range(nz + 1)] for i in range(nx + 1)]
+    for i in range(nx):
+        for j in range(nz):
+            bm.faces.new((vs[i][j], vs[i + 1][j], vs[i + 1][j + 1], vs[i][j + 1]))
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    o.location = loc
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    mp = nt.nodes.new('ShaderNodeMapping')
+    nt.links.new(tc.outputs['Generated'], mp.inputs['Vector'])
+    nz_ = nt.nodes.new('ShaderNodeTexNoise')
+    nz_.inputs['Scale'].default_value = 3.0
+    nz_.inputs['Detail'].default_value = 4.0
+    nt.links.new(mp.outputs['Vector'], nz_.inputs['Vector'])
+    wave = nt.nodes.new('ShaderNodeTexWave')
+    wave.wave_type = 'BANDS'
+    wave.bands_direction = 'X'
+    wave.inputs['Scale'].default_value = 3.0
+    wave.inputs['Distortion'].default_value = 3.0
+    wave.inputs['Detail'].default_value = 1.0
+    nt.links.new(mp.outputs['Vector'], wave.inputs['Vector'])
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(tc.outputs['Generated'], sep.inputs[0])
+    vert = nt.nodes.new('ShaderNodeFloatCurve')              # bas qui monte vite, haut qui s'efface
+    cm = vert.mapping
+    cm.curves[0].points[0].location = (0.0, 0.0)
+    cm.curves[0].points[1].location = (1.0, 0.0)
+    cm.curves[0].points.new(0.12, 1.0)
+    cm.curves[0].points.new(0.5, 0.35)
+    cm.update()
+    nt.links.new(sep.outputs['Z'], vert.inputs['Value'])
+    sx = nt.nodes.new('ShaderNodeMath')                      # côtés fondus
+    sx.operation = 'MULTIPLY'
+    sx.inputs[1].default_value = math.pi
+    nt.links.new(sep.outputs['X'], sx.inputs[0])
+    sn = nt.nodes.new('ShaderNodeMath')
+    sn.operation = 'SINE'
+    nt.links.new(sx.outputs[0], sn.inputs[0])
+    side = nt.nodes.new('ShaderNodeMath')
+    side.operation = 'POWER'
+    side.inputs[1].default_value = 1.5
+    nt.links.new(sn.outputs[0], side.inputs[0])
+    soft = nt.nodes.new('ShaderNodeMapRange')               # bandes douces, pas des rayures
+    soft.inputs['To Min'].default_value = 0.35
+    soft.inputs['To Max'].default_value = 1.0
+    nt.links.new(wave.outputs['Fac'], soft.inputs['Value'])
+    m0 = nt.nodes.new('ShaderNodeMath')
+    m0.operation = 'MULTIPLY'
+    nt.links.new(vert.outputs['Value'], m0.inputs[0])
+    nt.links.new(side.outputs[0], m0.inputs[1])
+    m1 = nt.nodes.new('ShaderNodeMath')
+    m1.operation = 'MULTIPLY'
+    nt.links.new(soft.outputs['Result'], m1.inputs[0])
+    nt.links.new(m0.outputs[0], m1.inputs[1])
+    m2 = nt.nodes.new('ShaderNodeMath')
+    m2.operation = 'MULTIPLY'
+    m2.inputs[1].default_value = strength
+    nt.links.new(m1.outputs[0], m2.inputs[0])
+    ramp = nt.nodes.new('ShaderNodeValToRGB')
+    ramp.color_ramp.elements[0].color = (*colors[0], 1)
+    ramp.color_ramp.elements[1].color = (*colors[1], 1)
+    nt.links.new(nz_.outputs['Fac'], ramp.inputs['Fac'])
+    e = nt.nodes.new('ShaderNodeEmission')
+    nt.links.new(ramp.outputs['Color'], e.inputs['Color'])
+    nt.links.new(m2.outputs[0], e.inputs['Strength'])
+    tr = nt.nodes.new('ShaderNodeBsdfTransparent')
+    add = nt.nodes.new('ShaderNodeAddShader')
+    nt.links.new(tr.outputs[0], add.inputs[0])
+    nt.links.new(e.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], out.inputs['Surface'])
+    from hk_kit import not_a_lamp
+    not_a_lamp(m)
+    o.data.materials.append(m)
+    o.visible_shadow = False
+    sock = mp.inputs['Location']
+    for fr, v in ((1, (0, 0, 0)), (f_end, (0.35, 0.05, 0))):
+        sock.default_value = v
+        sock.keyframe_insert('default_value', frame=fr)
+    from hk_kit import interp
+    interp(nt, 'LINEAR')
+    return o
+
+
+def scene_ton80_v4(q):
+    """TON 80 — « Grand spectacle » (4 plans, 150 images).
+    Plan 1 (1-24)  : ralenti macro, une fléchette dorée frôle l'objectif, bokeh de la ville, ondes de choc.
+    Plan 2 (25-44) : accélération, trois comètes montent vers une cible néon géante flottant dans le ciel.
+    Plan 3 (45-80) : impacts dans le T20 (50, 58, 66), surchauffe et fissures (66-76), explosion (76).
+    Plan 4 (81-150): lettres qui s'écrasent une à une (84, 87, 90, 93, 96), rayons, anneaux d'or, éclats,
+                     paillettes, confettis, feux d'artifice (104, 116, 128, 140).
+    Les « coups » d'image (zoom radial, aberration, flash) sont ajoutés par tools/videos/post_fx.py."""
+    from hk_kit import _instances, value_keys
+    sc = reset(AWARD_FRAMES, q)
+    sky_world(top=hexc('05031a'), horizon=hexc('3a0f55'), bottom=(0, 0, 0), stars=35.0, light_strength=0.05)
+    city(y=105, x_span=240, base_z=-22, seed=4)
+    aurora('Aurore1', (-30, 190, 34), 160, 70, (GREEN, CYAN), strength=0.5, seed=1)
+    aurora('Aurore2', (35, 200, 40), 150, 60, (MAGENTA, VIOLET), strength=0.45, seed=2)
+    B = Vector((0, 40, 22))
+    R = 6.0
+    k = R / 2.12
+    board, bmats = neon_board('CibleCiel', tuple(B), R)
+    bpy.ops.mesh.primitive_torus_add(major_radius=R * 1.06, minor_radius=0.22, major_segments=160, minor_segments=24,
+                                     location=(0, 0, -0.05))
+    rim = bpy.context.view_layer.objects.active
+    rim.data.materials.append(chrome('Jante', 0.08))
+    rim.parent = board
+    bpy.ops.object.shade_smooth()
+    bpy.ops.mesh.primitive_torus_add(major_radius=R * 1.13, minor_radius=0.05, major_segments=160, minor_segments=8,
+                                     location=(0, 0, -0.05))
+    halo = bpy.context.view_layer.objects.active
+    hm = light_mat('HaloCible', MAGENTA, 12.0)
+    halo.data.materials.append(hm)
+    halo.parent = board
+    rest = (2.0, 1.6, 0.08, 1.4, 0.08, 1.4, 0.5)            # bulls, simples sombres, anneaux néon, chiffres
+    for n, band in enumerate(bmats):                        # la cible est allumée au repos
+        for m in band:
+            strength_keys(m, [(1, rest[n])])
+    for i, (x, col) in enumerate(((-40, CYAN), (0, MAGENTA), (40, CYAN))):
+        d = B - Vector((x, 100, -16))
+        light_beam(f'ProjCible{i}', (x, 100, -16), tuple(-d), d.length, 5.0, col, 0.12)
+    # T20 qui s'allume à chaque impact
+    t20 = ring_sector('T20', 0.97 * k, 1.07 * k, 81, 99)
+    t20o = bpy.data.objects.new('T20', t20)
+    bpy.context.scene.collection.objects.link(t20o)
+    t20o.parent = board
+    t20o.location = (0, 0, 0.08)
+    t20m = light_mat('T20', YELLOW, 0.0, additive=True)
+    t20o.data.materials.append(t20m)
+    hits = (50, 58, 66)
+    keys_t20 = [(1, 0.0)]
+    for h in hits:
+        keys_t20 += [(h - 1, keys_t20[-1][1]), (h, 60.0), (h + 6, 18.0)]
+    keys_t20 += [(70, 30.0), (76, 120.0), (77, 0.0)]
+    strength_keys(t20m, keys_t20)
+    # trois fléchettes dorées : départ près de la caméra 1, montée en comètes, impact dans le T20
+    launches = ((1, 50), (12, 58), (22, 66))
+    tips = []
+    for i, (f0, f1) in enumerate(launches):
+        a = math.radians(90 + (-4.0, 0.5, 4.5)[i])
+        rr = 1.02 * k + (0.03, -0.04, 0.02)[i]
+        tip = Vector((math.cos(a) * rr, -0.06, math.sin(a) * rr))
+        tip_w = Vector((B.x + tip.x, B.y - 0.1, B.z + tip.z))
+        tips.append(tip_w)
+        d = make_dart(f'Or{i}', YELLOW, metal='gold', glow=4.0)
+        start = Vector(((-5.2, 3.0, -1.5)[i], (-5.0, -9.0, -8.0)[i], (-1.4, -3.0, -2.6)[i]))
+        if i == 0:                                           # ralenti puis accélération brutale
+            pts = [(1, tuple(start)), (24, tuple(start + Vector((1.7, 0.6, 0.35))))]
+            mid1 = start + Vector((2.6, 9, 6))
+            mid2 = tip_w + Vector((-1.0, -18, -5))
+            pts += [(32, tuple(mid1)), (42, tuple(mid2)), (f1, tuple(tip_w))]
+        else:
+            pts = helix_path(tuple(start), tuple(tip_w + Vector((0, -12, -3))), f0, f1 - 6, turns=0.7, radius=3.0,
+                             phase=i * 2.0, steps=8)
+            pts += [(f1, tuple(tip_w))]
+        key(d, 'location', pts, 'LINEAR' if i == 0 else 'BEZIER')
+        rots = []
+        for j, (fr, p) in enumerate(pts):
+            nxt = pts[min(j + 1, len(pts) - 1)][1]
+            prv = pts[max(j - 1, 0)][1]
+            dv = Vector(nxt) - Vector(prv)
+            rots.append((fr, tuple(look_rot(dv if dv.length > 1e-3 else Vector((0, 1, 0))))))
+        rots.append((f1 + 1, tuple(look_rot(Vector((0.05, 1, 0.12))))))
+        key(d, 'rotation_euler', rots, 'LINEAR')
+        wob = [(f1 + j, tuple(look_rot(Vector((0.05 + 0.04 * math.exp(-j / 3) * (1 if j % 2 else -1), 1, 0.12))))) for j in range(1, 10)]
+        key(d, 'rotation_euler', wob, 'LINEAR')
+        d.scale = (1.0, 1.0, 1.0)
+        key(d, 'scale', [(f0 - 1, (0, 0, 0)), (f0, (1, 1, 1)), (44, (2.6, 2.6, 2.6)), (76, (2.6, 2.6, 2.6)), (77, (0, 0, 0))], 'CONSTANT')
+        trail(d, f0, f1, [YELLOW, ORANGE, WHITE], rate=90, life=18, size=0.03 if i else 0.012, seed=300 + i,
+              strength=14, offset=(0, -1.45, 0), spread=0.45 if i else 0.15)
+        p = point(f'LumOr{i}', (0, -0.8, 0), 60, (1.0, 0.75, 0.35), 0.15)
+        p.parent = d
+    # ondes de choc qui se détachent de la pointe pendant le ralenti (plan 1)
+    lead = bpy.data.objects['Or0']
+    for j, fr in enumerate((5, 11, 17)):
+        loc = lead.location.copy()
+        sc.frame_set(fr)
+        loc = lead.matrix_world.translation.copy()
+        ring(f'Mach{j}', (1.0, 0.75, 0.4), tuple(loc), fr, fr + 9, r0=0.05, r1=1.7, thick=0.006, strength=5, rot=(0, 90, 0))
+    sc.frame_set(1)
+    # impacts dans le T20
+    for n, (h, tw) in enumerate(zip(hits, tips)):
+        ring(f'ChocT{n}', YELLOW, tuple(tw - Vector((0, 0.3, 0))), h, h + 12, r0=0.2, r1=6 + 2 * n, thick=0.05, strength=14)
+        spark_burst(tuple(tw - Vector((0, 0.3, 0))), h, [YELLOW, WHITE, ORANGE], count=420 + 150 * n, speed=9 + 2 * n, life=22,
+                    gravity=0.5, size=0.02, seed=320 + n, strength=30)
+        fl = point(f'FlashT{n}', tuple(tw - Vector((0, 1.5, 0))), 0.0, (1.0, 0.8, 0.45), 0.5)
+        key(fl.data, 'energy', [(h - 1, 0), (h, 40000 + 15000 * n), (h + 8, 2000)], 'LINEAR')
+    wob = [(1, (math.radians(90), 0, 0))]
+    for n, h in enumerate(hits):
+        a = math.radians(1.5 + 0.8 * n)
+        wob += [(h - 1, (math.radians(90), 0, 0)), (h + 1, (math.radians(90) + a, 0, a * 0.4)), (h + 4, (math.radians(90) - a * 0.5, 0, -a * 0.2)),
+                (h + 7, (math.radians(90), 0, 0))]
+    key(board, 'rotation_euler', wob, 'BEZIER')
+    # surchauffe : toute la cible chauffe à blanc, fissures de lumière, puis explosion
+    for n, band in enumerate(bmats):
+        for m in band:
+            base = rest[n]
+            strength_keys(m, [(1, base), (66, base), (75, max(base, 0.6) * 12), (76, max(base, 0.6) * 25), (77, 0.0)])
+    strength_keys(hm, [(1, 12.0), (66, 12.0), (76, 80.0), (77, 0.0)])
+    crack_m = light_mat('Fissure', (1.0, 0.62, 0.22), 0.0)
+    rnd = random.Random(11)
+    for c in range(14):
+        ang = rnd.uniform(0, math.tau)
+        pts_c = [Vector((math.cos(ang) * 0.3, math.sin(ang) * 0.3, 0.09))]
+        for s_ in range(5):
+            ang += rnd.uniform(-0.6, 0.6)
+            step = rnd.uniform(0.6, 1.3)
+            pts_c.append(pts_c[-1] + Vector((math.cos(ang) * step, math.sin(ang) * step, 0)))
+        f_c = 67 + rnd.randint(0, 7)
+        for s_, (a_, b_) in enumerate(zip(pts_c, pts_c[1:])):
+            if b_.length > R:
+                break
+            tube = neon_tube(f'Fis{c}_{s_}', tuple(a_), tuple(b_), 0.018, crack_m, board)
+            key(tube, 'scale', [(f_c + s_ - 1, (0, 0, 0)), (f_c + s_, (1, 1, 1)), (76, (1, 1, 1)), (77, (0, 0, 0))], 'CONSTANT')
+    strength_keys(crack_m, [(66, 0.0), (68, 25.0), (76, 80.0)])
+    boom = 76
+    key(board, 'scale', [(boom, (1, 1, 1)), (boom + 1, (0, 0, 0))], 'CONSTANT')
+    shard_m = mat('Eclat', (0.03, 0.025, 0.03), metallic=0.8, rough=0.25, emit=(1.0, 0.45, 0.1), emit_strength=2.0)
+    rnd = random.Random(5)
+    for s_ in range(150):                                    # éclats de la cible
+        a_ = rnd.uniform(0, math.tau)
+        r_ = R * math.sqrt(rnd.random())
+        home = B + Vector((math.cos(a_) * r_, -0.1, math.sin(a_) * r_))
+        bpy.ops.mesh.primitive_cone_add(vertices=3, radius1=rnd.uniform(0.15, 0.45), depth=0.05, location=tuple(home),
+                                        rotation=(math.radians(90), 0, rnd.uniform(0, 6)))
+        sh = bpy.context.view_layer.objects.active
+        sh.data.materials.append(shard_m)
+        dirv = (home - B).normalized() * rnd.uniform(6, 16) + Vector((0, -rnd.uniform(4, 14), rnd.uniform(-2, 4)))
+        key(sh, 'location', [(boom, tuple(home)), (boom + 30, tuple(home + dirv))], 'BEZIER', easing='EASE_OUT')
+        key(sh, 'rotation_euler', [(boom, tuple(sh.rotation_euler)), (boom + 30, (rnd.uniform(-8, 8), rnd.uniform(-8, 8), rnd.uniform(-8, 8)))],
+            'LINEAR')
+        key(sh, 'scale', [(boom - 1, (0, 0, 0)), (boom, (1, 1, 1)), (boom + 34, (1, 1, 1)), (boom + 44, (0, 0, 0))], 'BEZIER')
+    strength_keys(shard_m, [(boom, 4.0), (boom + 24, 0.3)])
+    firework(tuple(B - Vector((0, 1, 0))), boom, [YELLOW, ORANGE, WHITE], count=2600, speed=16, life=70, gravity=0.22, drag=0.5,
+             size=0.03, seed=330, strength=18, light=60000)
+    spark_burst(tuple(B - Vector((0, 1, 0))), boom, [WHITE, YELLOW], count=900, speed=24, life=16, gravity=0.3, size=0.018,
+                seed=331, strength=40)
+    for j, (col, r1, th) in enumerate(((YELLOW, 28, 0.12), (MAGENTA, 36, 0.06), (CYAN, 44, 0.04))):
+        ring(f'Explosion{j}', col, tuple(B - Vector((0, 1.5 + 0.3 * j, 0))), boom + 2 * j, boom + 18 + 3 * j, r0=1.0, r1=r1, thick=th,
+             strength=16)
+    # titre : rayons tournants, anneaux d'or, lettres qui s'écrasent une à une
+    TC = Vector((0, 34, 22))
+    sunburst('RayonsTitre', tuple(TC + Vector((0, 10, 0))), 26, (hexc('4a2a08'), hexc('050208')), rays=32, spin_deg=45,
+             frames=(80, 150), strength=0.0, softness=0.6)
+    sbm = bpy.data.materials['RayonsTitre']
+    key(bpy.data.objects['RayonsTitre'], 'scale', [(79, (0, 0, 0)), (80, (1, 1, 1))], 'CONSTANT')
+    value_keys(sbm, 'Force', [(80, 0.0), (84, 2.2), (150, 1.3)])
+    fan = empty('Gerbe', tuple(TC + Vector((0, 4, 0))))
+    for j in range(12):
+        a_ = j * math.tau / 12
+        root, bm_ = light_beam(f'Rai{j}', (0, 0, 0), (math.cos(a_), 0, math.sin(a_)), 40, 2.6, (1.0, 0.8, 0.5) if j % 2 else MAGENTA, 0.0)
+        root.parent = fan
+        nd = bm_.node_tree.nodes['Force']
+        for fr, v in ((82, 0.0), (86, 0.1), (150, 0.07)):
+            nd.inputs[1].default_value = v
+            nd.inputs[1].keyframe_insert('default_value', frame=fr)
+    key(fan, 'rotation_euler', [(80, (0, 0, 0)), (150, (0, math.radians(40), 0))], 'LINEAR')
+    title_studio(tuple(TC), dist=7, warm=True, accent=MAGENTA, accent2=ORANGE, strength=18)
+    for nm in ('BoiteHaut', 'BandeG', 'BandeD', 'Horizon', 'CleTitre'):   # le studio du titre n'existe qu'au plan 4
+        o = bpy.data.objects[nm]
+        key(o, 'scale', [(80, (0, 0, 0)), (81, tuple(o.scale))], 'CONSTANT')
+    t = Title('TON 80', tuple(TC), max_w=9.4, size=2.0, neon=MAGENTA, neon_strength=10)
+    homes = [tuple(L.location) for L in t.letters]
+    beats = (84, 87, 90, 93, 96)
+    for i, (L, b_) in enumerate(zip(t.letters, beats)):
+        home = tuple(L.location)
+        s_ = L.scale[0]
+        key(L, 'location', [(b_ - 5, (home[0] * 1.6, home[1] + 2.5, home[2] + 16)), (b_, home)], 'BEZIER', easing='EASE_IN')
+        key(L, 'rotation_euler', [(b_ - 5, (math.radians(-60), math.radians(30 * (1 if i % 2 else -1)), 0)), (b_, (0, 0, 0))], 'BEZIER')
+        key(L, 'scale', [(b_ - 6, (0, 0, 0)), (b_ - 5, (s_ * 1.4,) * 3), (b_, (s_ * 0.86, s_ * 0.86, s_ * 1.2)), (b_ + 3, (s_ * 1.08,) * 3),
+                         (b_ + 6, (s_,) * 3)], 'BEZIER')
+        lw = TC + Vector((home[0], -0.6, home[1]))
+        ring(f'Lettre{i}', YELLOW if i % 2 else MAGENTA, tuple(lw), b_, b_ + 10, r0=0.3, r1=3.5, thick=0.03, strength=12)
+        spark_burst(tuple(lw), b_, [YELLOW, WHITE], count=180, speed=7, life=18, gravity=0.6, size=0.016, seed=340 + i, strength=30)
+    land = beats[-1]
+    t.neon_keys([(land - 2, 0.0), (land + 1, 30.0), (land + 8, 11.0), (140, 11.0), (150, 0.0)])
+    key(t.root, 'scale', [(land, (1, 1, 1)), (150, (1.07, 1.07, 1.07))], 'LINEAR')
+    ring('TitrePose', YELLOW, tuple(TC + Vector((0, 0.8, 0))), land + 1, land + 18, r0=3, r1=20, thick=0.08, strength=14)
+    glint_bar(tuple(TC), 104, 120, dist=6, strength=90)
+    glint_bar(tuple(TC), 130, 142, dist=6, strength=70)
+    for j, (axis_rot, col, f_in) in enumerate((((80, 0, 0), YELLOW, 98), ((100, 30, 0), MAGENTA, 102))):   # anneaux gyroscope
+        g = empty(f'Gyro{j}', tuple(TC + Vector((0, 0.5, 0))))
+        bpy.ops.mesh.primitive_torus_add(major_radius=6.3 - 0.5 * j, minor_radius=0.07, major_segments=192, minor_segments=12)
+        ring_o = bpy.context.view_layer.objects.active
+        ring_o.data.materials.append(gold(f'GyroOr{j}', 0.12))
+        ring_o.parent = g
+        bpy.ops.object.shade_smooth()
+        bpy.ops.mesh.primitive_torus_add(major_radius=6.3 - 0.5 * j, minor_radius=0.02, major_segments=192, minor_segments=6,
+                                         location=(0, 0, 0.09))
+        glow = bpy.context.view_layer.objects.active
+        glow.data.materials.append(light_mat(f'GyroNeon{j}', col, 14.0))
+        glow.parent = g
+        key(g, 'scale', [(f_in - 1, (0, 0, 0)), (f_in + 6, (1.15, 1.15, 1.15)), (f_in + 10, (1, 1, 1))], 'BEZIER')
+        key(g, 'rotation_euler', [(f_in, tuple(math.radians(a) for a in axis_rot)),
+                                  (150, (math.radians(axis_rot[0] + 25), math.radians(axis_rot[1] + 70 * (1 if j else -1)), math.radians(140)))],
+            'LINEAR')
+    rnd = random.Random(21)
+    for g_ in range(26):                                     # éclats en étoile sur les lettres
+        hx, hy, hz = rnd.choice(homes)
+        fr = rnd.randint(100, 140)
+        p = TC + Vector((hx + rnd.uniform(-0.6, 0.6), -1.0, hy + rnd.uniform(-0.9, 0.9)))
+        star_glint(f'Etincelle{g_}', tuple(p), fr, size=rnd.uniform(0.6, 1.4))
+    glitter = _instances('PailletteOr', [YELLOW, (1.0, 0.85, 0.6), WHITE], 30.0, flicker=True)
+    rain_from_plane('PluieOr', glitter, 92, 150, 900, tuple(TC + Vector((0, -2, 9))), (20, 6), 90, down=0.6, gravity=0.08,
+                    size=0.035, spin=4, seed=350)
+    rain_from_plane('Confettis', confetti_coll(), 96, 150, 500, tuple(TC + Vector((0, -2, 10))), (22, 6), 90, down=1.0,
+                    gravity=0.15, size=0.08, seed=351)
+    for j, (fr, off, cols) in enumerate(((104, (-12, 14, 8), [MAGENTA, WHITE]), (116, (12, 16, 6), [CYAN, WHITE]),
+                                         (128, (0, 18, 11), [YELLOW, ORANGE]), (140, (-8, 15, -2), [GREEN, YELLOW]))):
+        firework(tuple(TC + Vector(off)), fr, cols, count=1100, speed=11, life=50, gravity=0.3, drag=0.5, size=0.035, seed=360 + j,
+                 strength=16, light=8000)
+    # caméras et montage
+    cam1, tg1 = camera((-3.2, -4.6, -1.0), (-4.2, -4.6, -1.25), lens=65, fstop=1.4)
+    cam1.data.dof.focus_object = lead
+    key(cam1, 'location', [(1, (-5.3, -8.4, -1.3)), (24, (-3.0, -8.0, -1.0))], 'LINEAR')
+    key(tg1, 'location', [(1, (-5.2, -5.0, -1.4)), (24, (-3.5, -4.4, -1.05))], 'LINEAR')
+    cam2, tg2 = camera((0, -16, -3), (0, 10, 8), lens=28)
+    key(cam2, 'location', [(25, (2.5, -12, -3.0)), (44, (1.0, -6, 1.0))], 'BEZIER')
+    key(tg2, 'location', [(25, (0, 8, 4)), (44, tuple(B))], 'BEZIER')
+    cam3, tg3 = camera((3, 30, 24), tuple(B), lens=35)
+    c3 = [(45, (4.5, 28.5, 24.5))]
+    for n, h in enumerate(hits):
+        base = Vector((4.0 - 0.8 * n, 30.0 + 0.6 * n, 24.4))
+        c3 += shake_pts(h, tuple(base), 0.12 + 0.05 * n, 7, 40 + n)
+    c3 += [(72, (1.0, 26, 23.0))] + shake_pts(boom, (0.4, 22.5, 22.4), 0.6, 10, 49)
+    key(cam3, 'location', c3, 'BEZIER')
+    key(tg3, 'location', [(45, tuple(B + Vector((0, 0, 2.9)))), (66, tuple(B + Vector((0, 0, 2.6)))), (76, tuple(B))], 'BEZIER')
+    cam4, tg4 = camera((-1.5, 22.6, 21.0), tuple(TC - Vector((0, 0, 0.6))), lens=30, fstop=8.0)
+    c4 = [(81, (-1.6, 21.8, 20.6))]
+    for b_ in beats:
+        c4 += shake_pts(b_, (-1.6 + 0.25 * (b_ - 84) / 3, 22.0 + 0.1 * (b_ - 84) / 3, 20.8), 0.06, 4, b_)
+    c4 += [(150, (0.8, 24.0, 21.3))]
+    key(cam4, 'location', c4, 'BEZIER')
+    for fr, c in ((1, cam1), (25, cam2), (45, cam3), (81, cam4)):
+        mk = sc.timeline_markers.new(f'Plan{fr}', frame=fr)
+        mk.camera = c
+    sc.camera = cam1
+    fade_io(sc, AWARD_FRAMES, fade_in=3, fade_out=10)
+    return sc
+
+
+SCENES['award_ton80_v4'] = scene_ton80_v4

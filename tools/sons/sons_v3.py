@@ -359,6 +359,57 @@ def s_demo_explosion(voice):
     return finish(m, voice, f(133), fade=5.72)
 
 
+def s_demo_trounoir(voice):
+    """THREE IN A BED « trou noir » (hk_board.scene_trou_noir, 180 images = 6 s) : fléchettes 4-10, 16-22, 28-34,
+    le trou naît en 38, tourbillon 50-108, effondrement 108-121, silence 121-124, retour 125, néon 142-149."""
+    root = 62
+    m = Bus(6.15)
+    m.add(drone(f(38), f0=40.0, seed=41), 0.0, 0.18)
+    for k, (a, b) in enumerate(((4, 10), (16, 22), (28, 34))):
+        d = f(b) - f(a)
+        m.add(whoosh(d, seed=800 + k, f0=2200, f1=5200, width=0.3), f(a), 0.35, pan=np.linspace(0.5, 0, int(d * SR)))
+        m.add(dart_thock_big(seed=803 + k), f(b), 0.75)
+        for i, n in enumerate((0, 7, 12)):                                # le triple 20 s'allume, de plus en plus haut
+            m.add(glock(note(root + 12 + 5 * k + n), 0.5), f(b) + 0.03 + 0.04 * i, 0.10 + 0.02 * k, pan=-0.2 + 0.2 * i)
+    # naissance du trou : coup sourd aspiré
+    t_ = tt(1.2)
+    womp = np.sin(2 * np.pi * np.cumsum(30 + 60 * np.exp(-t_ / 0.25)) / SR) * np.exp(-t_ / 0.6) * np.minimum(1, t_ / 0.03)
+    m.add(norm(womp), f(38), 0.8)
+    m.add(riser(f(40) - f(31), seed=806)[::-1], f(38), 0.25)
+    # tourbillon : grondement qui monte, souffle qui tourne autour de la tête, notes qui glissent vers le bas
+    d = f(121) - f(40)
+    t_ = tt(d)
+    k_ = (t_ / d) ** 1.5
+    rumble = filt(noise(len(t_), 807), 'lowpass', 140) * (0.3 + 0.7 * k_)
+    m.add(norm(rumble), f(40), 0.55)
+    swirl = filt(noise(len(t_), 808), 'bandpass', [600, 3500], 2) * (0.15 + 0.85 * k_)
+    pan = np.sin(2 * np.pi * np.cumsum(0.6 + 5.5 * k_) / SR)                 # le souffle tourne de plus en plus vite
+    m.add(norm(swirl), f(40), 0.30, pan=pan)
+    for i, n in enumerate((74, 79, 83, 86)):
+        fr = note(n) * 2 ** (-2.0 * (t_ / d) ** 1.2)                         # tout glisse vers le bas (le temps ralentit)
+        tone = np.sin(2 * np.pi * np.cumsum(fr * (1 + 0.004 * np.sin(2 * np.pi * (3 + i) * t_))) / SR)
+        m.add(tone * np.minimum(1, t_ / 0.8) * (0.4 + 0.6 * k_), f(40), 0.035, pan=-0.45 + 0.3 * i)
+    # effondrement : aspiration qui accélère, puis plus rien
+    d2 = f(121) - f(106)
+    m.add(riser(d2, seed=809), f(106), 0.6)
+    t2 = tt(d2)
+    m.add(np.sin(2 * np.pi * np.cumsum(120 + 2200 * (t2 / d2) ** 3) / SR) * (t2 / d2) ** 2, f(106), 0.18)
+    ring_ = tt(0.13)
+    m.add(np.sin(2 * np.pi * 4200 * ring_) * np.exp(-ring_ / 0.06), f(121), 0.05)
+    m.x[int(f(121) * SR) + int(0.13 * SR):int(f(125) * SR)] *= 0.0             # silence avant le retour
+    # retour : la cible revient d'un coup
+    m.add(boom(seed=810, size=1.9), f(125), 1.0)
+    m.add(impact(seed=811, weight=1.3), f(125), 0.7)
+    m.add2(glass_shatter(seed=812, dur=1.2)[::-1][-int(0.35 * SR):], f(125) - 0.35, 0.25)
+    m.add(whoosh(0.6, seed=813, f0=400, f1=6000, width=0.5), f(125), 0.3)
+    m.add2(crackle(1.4, rate=240, seed=814, bright=0.9), f(126), 0.2)
+    title_hit(m, f(127), root, tier=3)
+    for fr in (143, 146, 149):
+        m.add(switch_clack(seed=820 + fr), f(fr), 0.12)
+    m.add(neon_buzz(1.2, seed=34) * np.exp(-tt(1.2) / 0.7), f(143), 0.12)
+    return finish(m, voice, f(134), fade=5.72)
+
+
 def dart_thock_big(seed=1):
     """Impact de fléchette géante : « tchac » de G.dart_thock grossi par un sub qui plonge."""
     t = tt(0.6)
@@ -941,7 +992,7 @@ def s_next(voice):
     return G.next_sound()
 
 
-SOUNDS = {'award_ton80': s_ton80, 'award_ton80_v4': s_ton80_v4, 'demo_cible': s_demo_cible, 'demo_hattrick': s_demo_hattrick, 'demo_explosion': s_demo_explosion, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
+SOUNDS = {'award_ton80': s_ton80, 'award_ton80_v4': s_ton80_v4, 'demo_cible': s_demo_cible, 'demo_hattrick': s_demo_hattrick, 'demo_explosion': s_demo_explosion, 'demo_trounoir': s_demo_trounoir, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
           'award_three_bed': s_three_bed, 'award_white_horse': s_white_horse, 'award_high_ton': s_high_ton,
           'award_low_ton': s_low_ton, 'award_shanghai': s_shanghai, 'award_jackpot': s_jackpot,
           'award_checkout': s_checkout, 'award_killer': s_killer, 'award_perfect': s_perfect, 'award_half': s_half,
@@ -962,7 +1013,7 @@ def main():
     for name, make in SOUNDS.items():
         if only and name not in only:
             continue
-        vname = {'winner': 'win', 'next_player': None, 'award_ton80_v4': 'award_ton80', 'demo_cible': 'award_ton80', 'demo_hattrick': 'award_hat_trick', 'demo_explosion': 'award_three_black'}.get(name, name)
+        vname = {'winner': 'win', 'next_player': None, 'award_ton80_v4': 'award_ton80', 'demo_cible': 'award_ton80', 'demo_hattrick': 'award_hat_trick', 'demo_explosion': 'award_three_black', 'demo_trounoir': 'award_three_bed'}.get(name, name)
         p = os.path.join(voices_dir, (vname or '') + '.wav')
         voice = G.announcer(p) if vname and os.path.exists(p) else None
         st = make(voice)

@@ -1048,15 +1048,17 @@ def fireball_material():
     return m
 
 
-def shock_material():
-    """Onde de choc : bulle de « verre » à peine plus dense que l'air (déforme le décor) + liseré lumineux."""
-    m = bpy.data.materials.new('OndeDeChoc')
+def shock_material(name='OndeDeChoc', ior=1.05, rim=(1.0, 0.55, 0.2), blend=0.12, refraction_only=False):
+    """Onde de choc : bulle de « verre » à peine plus dense que l'air (déforme le décor) + liseré lumineux.
+    Avec un indice plus fort, c'est la lentille gravitationnelle du trou noir."""
+    m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
     nt.nodes.remove(nt.nodes.get('Principled BSDF'))
     out = nt.nodes.get('Material Output')
-    gl = _n(nt, 'ShaderNodeBsdfGlass', -400, 100)
-    gl.inputs['IOR'].default_value = 1.05
+    # lentille du trou noir : réfraction seule (aucun reflet : la sphère elle-même ne se voit pas)
+    gl = _n(nt, 'ShaderNodeBsdfRefraction' if refraction_only else 'ShaderNodeBsdfGlass', -400, 100)
+    gl.inputs['IOR'].default_value = ior
     gl.inputs['Roughness'].default_value = 0.0
     tr = _n(nt, 'ShaderNodeBsdfTransparent', -400, -100)
     vis = _n(nt, 'ShaderNodeValue', -600, 300)
@@ -1066,9 +1068,9 @@ def shock_material():
     nt.links.new(tr.outputs[0], mix.inputs[1])
     nt.links.new(gl.outputs[0], mix.inputs[2])
     lw = _n(nt, 'ShaderNodeLayerWeight', -600, -300)
-    lw.inputs['Blend'].default_value = 0.12
+    lw.inputs['Blend'].default_value = blend
     em = _n(nt, 'ShaderNodeEmission', -400, -300)
-    em.inputs['Color'].default_value = (1.0, 0.55, 0.2, 1)
+    em.inputs['Color'].default_value = (*rim, 1)
     rim = _n(nt, 'ShaderNodeMath', -400, -500, operation='MULTIPLY')
     nt.links.new(lw.outputs['Facing'], rim.inputs[0])
     nt.links.new(vis.outputs[0], rim.inputs[1])
@@ -1303,5 +1305,438 @@ def scene_explosion(quality):
     return sc
 
 
+# ---------------------------------------------------------------------- THREE IN A BED : le trou noir
+def horizon_material():
+    """Horizon du trou noir : noir absolu (n'émet ni ne reflète rien) + anneau de photons au bord."""
+    m = bpy.data.materials.new('Horizon')
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.remove(nt.nodes.get('Principled BSDF'))
+    out = nt.nodes.get('Material Output')
+    fr = _n(nt, 'ShaderNodeFresnel', -600, 0)                    # ~0 de face, 1 en rasant : seul le bord brille
+    fr.inputs['IOR'].default_value = 1.05
+    pw = _n(nt, 'ShaderNodeMath', -400, 0, operation='POWER')
+    nt.links.new(fr.outputs['Fac'], pw.inputs[0])
+    pw.inputs[1].default_value = 2.0
+    ring = _n(nt, 'ShaderNodeValue', -600, -200)
+    ring.name = 'Ring'
+    k = _n(nt, 'ShaderNodeMath', -200, 0, operation='MULTIPLY')
+    nt.links.new(pw.outputs[0], k.inputs[0])
+    nt.links.new(ring.outputs[0], k.inputs[1])
+    em = _n(nt, 'ShaderNodeEmission', 0, 0)
+    em.inputs['Color'].default_value = (1.0, 0.80, 0.55, 1)
+    nt.links.new(k.outputs[0], em.inputs['Strength'])
+    nt.links.new(em.outputs[0], out.inputs['Surface'])
+    return K.not_a_lamp(m)
+
+
+def accretion_material():
+    """Disque d'accrétion : stries de gaz qui tournent (plus vite près du centre), blanc au bord intérieur,
+    orange puis rouge sombre vers l'extérieur ; un côté plus brillant (le gaz vient vers nous)."""
+    m = bpy.data.materials.new('Accretion')
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.remove(nt.nodes.get('Principled BSDF'))
+    out = nt.nodes.get('Material Output')
+    tc = _n(nt, 'ShaderNodeTexCoord', -1800, 0)
+    sp = _n(nt, 'ShaderNodeSeparateXYZ', -1600, 0)
+    nt.links.new(tc.outputs['Object'], sp.inputs[0])
+    ang = _n(nt, 'ShaderNodeMath', -1400, 100, operation='ARCTAN2')
+    nt.links.new(sp.outputs['Y'], ang.inputs[0])
+    nt.links.new(sp.outputs['X'], ang.inputs[1])
+    rr = _n(nt, 'ShaderNodeVectorMath', -1400, -150, operation='LENGTH')
+    nt.links.new(tc.outputs['Object'], rr.inputs[0])
+    # rotation différentielle : angle + Spin × (1,3 / r)^1,5
+    spin = _n(nt, 'ShaderNodeValue', -1600, 300)
+    spin.name = 'Spin'
+    inv = _n(nt, 'ShaderNodeMath', -1200, -150, operation='DIVIDE')
+    inv.inputs[0].default_value = 1.3
+    nt.links.new(rr.outputs['Value'], inv.inputs[1])
+    pw = _n(nt, 'ShaderNodeMath', -1050, -150, operation='POWER')
+    nt.links.new(inv.outputs[0], pw.inputs[0])
+    pw.inputs[1].default_value = 1.5
+    turn = _n(nt, 'ShaderNodeMath', -900, 100, operation='MULTIPLY_ADD')
+    nt.links.new(spin.outputs[0], turn.inputs[0])
+    nt.links.new(pw.outputs[0], turn.inputs[1])
+    nt.links.new(ang.outputs[0], turn.inputs[2])
+    cs = _n(nt, 'ShaderNodeMath', -700, 200, operation='COSINE')
+    sn = _n(nt, 'ShaderNodeMath', -700, 50, operation='SINE')
+    nt.links.new(turn.outputs[0], cs.inputs[0])
+    nt.links.new(turn.outputs[0], sn.inputs[0])
+    rad = _n(nt, 'ShaderNodeMath', -700, -150, operation='MULTIPLY')
+    nt.links.new(rr.outputs['Value'], rad.inputs[0])
+    rad.inputs[1].default_value = 7.0
+    cb = _n(nt, 'ShaderNodeCombineXYZ', -500, 50)
+    nt.links.new(cs.outputs[0], cb.inputs['X'])
+    nt.links.new(sn.outputs[0], cb.inputs['Y'])
+    nt.links.new(rad.outputs[0], cb.inputs['Z'])
+    nz = _n(nt, 'ShaderNodeTexNoise', -300, 50)
+    nz.inputs['Scale'].default_value = 1.6
+    nz.inputs['Detail'].default_value = 6.0
+    nz.inputs['Roughness'].default_value = 0.6
+    nt.links.new(cb.outputs[0], nz.inputs['Vector'])
+    streak = _n(nt, 'ShaderNodeMapRange', -100, 50)
+    streak.inputs['From Min'].default_value, streak.inputs['From Max'].default_value = 0.35, 0.72
+    streak.inputs['To Min'].default_value, streak.inputs['To Max'].default_value = 0.15, 1.6
+    nt.links.new(nz.outputs['Fac'], streak.inputs['Value'])
+    # profil radial : bord intérieur net, extérieur qui s'éteint
+    prof_in = _n(nt, 'ShaderNodeMapRange', -900, -400)
+    prof_in.inputs['From Min'].default_value, prof_in.inputs['From Max'].default_value = 1.25, 1.45
+    nt.links.new(rr.outputs['Value'], prof_in.inputs['Value'])
+    prof_out = _n(nt, 'ShaderNodeMapRange', -900, -600)
+    prof_out.inputs['From Min'].default_value, prof_out.inputs['From Max'].default_value = 3.6, 1.6
+    nt.links.new(rr.outputs['Value'], prof_out.inputs['Value'])
+    prof = _n(nt, 'ShaderNodeMath', -700, -500, operation='MULTIPLY')
+    nt.links.new(prof_in.outputs['Result'], prof.inputs[0])
+    nt.links.new(prof_out.outputs['Result'], prof.inputs[1])
+    # côté qui vient vers nous plus brillant (angle fixe, ne tourne pas)
+    dop = _n(nt, 'ShaderNodeMath', -1200, 300, operation='COSINE')
+    nt.links.new(ang.outputs[0], dop.inputs[0])
+    dop2 = _n(nt, 'ShaderNodeMath', -1050, 300, operation='MULTIPLY_ADD')
+    nt.links.new(dop.outputs[0], dop2.inputs[0])
+    dop2.inputs[1].default_value = 0.45
+    dop2.inputs[2].default_value = 1.0
+    heat = _n(nt, 'ShaderNodeValue', -500, -700)
+    heat.name = 'Heat'
+    e1 = _n(nt, 'ShaderNodeMath', 100, -300, operation='MULTIPLY')
+    nt.links.new(streak.outputs['Result'], e1.inputs[0])
+    nt.links.new(prof.outputs[0], e1.inputs[1])
+    e2 = _n(nt, 'ShaderNodeMath', 250, -300, operation='MULTIPLY')
+    nt.links.new(e1.outputs[0], e2.inputs[0])
+    nt.links.new(dop2.outputs[0], e2.inputs[1])
+    e3 = _n(nt, 'ShaderNodeMath', 400, -300, operation='MULTIPLY')
+    nt.links.new(e2.outputs[0], e3.inputs[0])
+    nt.links.new(heat.outputs[0], e3.inputs[1])
+    ramp = _n(nt, 'ShaderNodeValToRGB', -300, -300)
+    els = ramp.color_ramp.elements
+    els[0].position, els[0].color = 0.0, (1.0, 0.93, 0.82, 1)
+    els[1].position, els[1].color = 1.0, (0.35, 0.05, 0.02, 1)
+    e = els.new(0.25)
+    e.color = (1.0, 0.62, 0.22, 1)
+    e = els.new(0.6)
+    e.color = (0.85, 0.22, 0.05, 1)
+    rpos = _n(nt, 'ShaderNodeMapRange', -500, -300)
+    rpos.inputs['From Min'].default_value, rpos.inputs['From Max'].default_value = 1.25, 3.6
+    nt.links.new(rr.outputs['Value'], rpos.inputs['Value'])
+    nt.links.new(rpos.outputs['Result'], ramp.inputs['Fac'])
+    em = _n(nt, 'ShaderNodeEmission', 600, -100)
+    nt.links.new(ramp.outputs['Color'], em.inputs['Color'])
+    nt.links.new(e3.outputs[0], em.inputs['Strength'])
+    tr = _n(nt, 'ShaderNodeBsdfTransparent', 600, 100)
+    add = _n(nt, 'ShaderNodeAddShader', 800, 0)
+    nt.links.new(tr.outputs[0], add.inputs[0])
+    nt.links.new(em.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], out.inputs['Surface'])
+    return K.not_a_lamp(m)
+
+
+def annulus(name, r0, r1, material, segs=128, rings=8):
+    bm = bmesh.new()
+    rows = []
+    for j in range(rings + 1):
+        r = r0 + (r1 - r0) * j / rings
+        rows.append([bm.verts.new((r * math.cos(2 * math.pi * i / segs), r * math.sin(2 * math.pi * i / segs), 0))
+                     for i in range(segs)])
+    for j in range(rings):
+        for i in range(segs):
+            bm.faces.new((rows[j][i], rows[j][(i + 1) % segs], rows[j + 1][(i + 1) % segs], rows[j + 1][i]))
+    return _obj_from_bm(name, bm, material, None, smooth=True)
+
+
+def smooth01(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def scene_trou_noir(quality):
+    """THREE IN A BED (6 s) : trois fléchettes dans le triple 20, le lit s'effondre en trou noir. La cible
+    tourbillonne et se fait aspirer (lentille gravitationnelle, disque d'accrétion), tout disparaît dans un point,
+    puis la cible se remet en place d'un coup (onde de choc dorée) ; néon « 3 IN A BED » dans le bar.
+    Images : fléchettes 4-10, 16-22, 28-34 ; naissance du trou 38-50 ; tourbillon 50-108 ; effondrement 108-121 ;
+    noir 121-124 ; retour 125 ; bar et néon 139-180."""
+    N = 180
+    sc = K.reset(N, quality, world=(0.002, 0.002, 0.003), world_strength=1.0)
+    sc.frame_end = N
+    sc.cycles.volume_step_rate = 4.0
+    sc.cycles.transmission_bounces = 6
+    root, zones = build_board()
+    lounge(tuple(root.location), dim=0.5, haze=0.012)
+    rnd = random.Random(23)
+    S = zone_center('T20')                                   # le lit (repère de la cible)
+    centers = {}
+    for z, o in zones.items():
+        c = zone_center(z) if z not in ('DB', 'SB') else Vector((0, 0, 0))
+        o.data.transform(Matrix.Translation(-c))
+        o.location = c
+        centers[z] = c.copy()
+    mats = {}
+    seg20 = zones['T20']
+    rigs = []
+    for k, (side, frac, tilt, yaw, roll) in enumerate(((-0.55, 0.45, 10, -5, 20), (0.0, 0.55, 12, 4, 70), (0.55, 0.5, 8, 7, 110))):
+        rigs.append(dart_rig(f'Flechette{k}', mats, root, seg20, 'T', 20, frac, side, tilt, yaw, roll))
+    for k, (f0, f1) in enumerate(((4, 10), (16, 22), (28, 34))):
+        fly(rigs[k][1], f0, f1, 1.3, frames=N)
+
+    # forces du tourbillon selon l'image
+    def P(f):                                                 # aspiration (0 = au repos, 1 = tout au centre)
+        if f < 50:
+            return 0.0
+        if f < 108:
+            return 0.45 * smooth01((f - 50) / 58) ** 1.3
+        if f < 121:
+            u = (f - 108) / 13
+            return 0.45 + 0.55 * u ** 2.2
+        return 1.0
+
+    def A(f):                                                 # tourbillon (rad au centre)
+        if f < 40:
+            return 0.0
+        if f < 108:
+            return 3.0 * smooth01((f - 40) / 68)
+        return 3.0 + 4.0 * min(1.0, (f - 108) / 13) ** 1.6
+
+    def pose(z, f):
+        c = centers[z]
+        r = c - S
+        r.z = 0.0
+        d = r.length
+        if f >= 125:                                          # retour : ressort qui se calme
+            g = f - 125
+            w = 0.075 * math.exp(-g / 4.5) * math.cos(g * 1.15)
+            return S + r * (1 + w) + Vector((0, 0, 0.006 * math.exp(-g / 4) * math.sin(g * 1.3 + d * 30))), (0, 0, 0), 1.0
+        if f >= 121:
+            return S + Vector((0, 0, -0.03)), (0, 0, 0), 0.02
+        p = P(f) ** (1 + d / 0.07) if P(f) > 0 else 0.0
+        th = A(f) * math.exp(-d / 0.13) + (2.0 * min(1.0, (f - 108) / 13) ** 2 if f > 108 else 0.0)
+        ct, st = math.cos(th), math.sin(th)
+        q = r * (1 - p)
+        rot = Vector((q.x * ct - q.y * st, q.x * st + q.y * ct, 0))
+        tumble = 2.5 * p * p
+        return S + rot + Vector((0, 0, -0.035 * p)), (tumble * math.sin(d * 40), tumble * math.cos(d * 33), th), max(0.02, 1 - 0.97 * p)
+
+    for f in range(1, N + 1):
+        for z, o in zones.items():
+            loc, rot, k = pose(z, f)
+            o.location = loc
+            o.rotation_euler = rot
+            o.scale = (k, k, k)
+            o.keyframe_insert('location', frame=f)
+            o.keyframe_insert('rotation_euler', frame=f)
+            o.keyframe_insert('scale', frame=f)
+    for o in zones.values():
+        K.interp(o, 'LINEAR')
+        for fc in K.fcurves(o.animation_data.action):        # saut net au retour (pas de traînée sur tout l'écran)
+            for kp in fc.keyframe_points:
+                if kp.co[0] in (120.0, 121.0, 124.0):
+                    kp.interpolation = 'CONSTANT'
+
+    # lumières des segments : coups au triple 20, tourbillon de couleurs, flash doré au retour, final
+    pal = [LED_CYAN, LED_MAGENTA, LED_GOLD]
+
+    def light(z, f):
+        c = centers[z]
+        r = c - S
+        d = r.length
+        if f >= 125:
+            ring, num = zone_ring_num(z)
+            if f < 132:
+                return (LED_GOLD, 1.6 * math.exp(-(f - 125) / 2.5) + 0.2)
+            if z == 'T20':
+                return (LED_GOLD, 2.2)
+            if ring == 'T':
+                return (LED_MAGENTA, 0.65 + 0.3 * math.sin(f * 0.35 + d * 30))
+            if ring in ('DB', 'SB'):
+                return (LED_GOLD, 0.9)
+            return (LED_CYAN, 0.0)
+        if f < 38:
+            if z != 'T20':
+                return (LED_CYAN, 0.04)
+            v = 0.15
+            for hit in (10, 22, 34):
+                if f >= hit:
+                    v = max(v, 2.6 * math.exp(-(f - hit) / 4.0) + 0.6 * (hit / 34))
+            return (LED_CYAN, v)
+        if f >= 121:
+            return (LED_GOLD, 0.0)
+        p = P(f) ** (1 + d / 0.07) if P(f) > 0 else 0.0
+        a = math.atan2(r.y, r.x) / (2 * math.pi) + f * 0.012 + d * 3
+        col = pal[int(a * 3) % 3]
+        heat = smooth01((f - 38) / 30)
+        return (col, heat * (0.25 + 2.6 * p) * (0.7 + 0.3 * math.sin(f * 0.5 + d * 60)))
+    bake_lights({z: [o] for z, o in zones.items()}, light, N)
+
+    # le trou noir (repère monde) : horizon, lentille, disque d'accrétion, point final
+    Sw = to_world(root, S + Vector((0, 0, 0.012)))
+    hor_m = horizon_material()
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=64, ring_count=32, location=tuple(Sw))
+    hor = active()
+    hor.name = 'Horizon'
+    hor.data.materials.append(hor_m)
+    bpy.ops.object.shade_smooth()
+    lens_m = shock_material('Lentille', ior=1.42, rim=(0.0, 0.0, 0.0), blend=0.06, refraction_only=True)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=64, ring_count=32, location=tuple(Sw))
+    lens = active()
+    lens.name = 'Lentille'
+    lens.data.materials.append(lens_m)
+    lens.visible_shadow = False
+    bpy.ops.object.shade_smooth()
+    acc_m = accretion_material()
+    disk = annulus('Disque', 1.25, 3.6, acc_m)
+    disk.location = Sw
+    disk.rotation_euler = (math.radians(-14), math.radians(8), 0)   # presque de profil, légèrement vu du dessus
+    disk.visible_shadow = False
+    pt_m = K.not_a_lamp(K.light_mat('Singularite', (1.0, 0.95, 0.9), 80.0))
+    bpy.ops.mesh.primitive_ico_sphere_add(radius=1.0, subdivisions=3, location=tuple(Sw))
+    pt = active()
+    pt.name = 'Singularite'
+    pt.data.materials.append(pt_m)
+    lt = K.point('LumiereTrou', tuple(Sw + Vector((0, -0.05, 0))), 0, (1.0, 0.62, 0.3), radius=0.0)
+    try:
+        lt.visible_volume_scatter = False          # n'éclaire pas la brume devant le trou (sinon l'horizon paraît gris)
+    except AttributeError:
+        pass
+    shock_m = shock_material('OndeRetour', ior=1.06, rim=(1.0, 0.75, 0.3))
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=64, ring_count=32, location=tuple(Sw))
+    shk = active()
+    shk.name = 'OndeRetour'
+    shk.data.materials.append(shock_m)
+    shk.visible_shadow = False
+
+    ring = hor_m.node_tree.nodes['Ring'].outputs[0]
+    vis = lens_m.node_tree.nodes['Vis'].outputs[0]
+    spin = acc_m.node_tree.nodes['Spin'].outputs[0]
+    heat = acc_m.node_tree.nodes['Heat'].outputs[0]
+    svis = shock_m.node_tree.nodes['Vis'].outputs[0]
+    spin_v = 0.0
+    for f in range(1, N + 1):
+        grow = smooth01((f - 38) / 14)
+        if f < 108:
+            rh = 0.017 * grow + 0.011 * smooth01((f - 52) / 56)
+        elif f < 118:
+            rh = 0.028 + 0.016 * smooth01((f - 108) / 10)
+        elif f < 121:
+            rh = 0.044 * (1 - (f - 118) / 3) ** 2
+        else:
+            rh = 0.0
+        on = f >= 38 and f < 121
+        hk = max(rh, 0.0005)
+        hor.scale = (hk, hk, hk)
+        lk = max(2.7 * rh, 0.0005)
+        lens.scale = (lk, lk, lk)
+        disk.scale = (max(rh, 0.0005),) * 3
+        for o in (hor, lens, disk):
+            o.hide_render = not on
+            o.keyframe_insert('scale', frame=f)
+            o.keyframe_insert('hide_render', frame=f)
+        ring.default_value = 16.0 * grow if on else 0.0
+        vis.default_value = 0.92 * grow if on else 0.0
+        spin_v += 0.10 + 0.5 * smooth01((f - 100) / 20)
+        spin.default_value = -spin_v
+        heat.default_value = (3.5 * grow + 4.0 * smooth01((f - 100) / 18)) if on else 0.0
+        for sk in (ring, vis, spin, heat):
+            sk.keyframe_insert('default_value', frame=f)
+        # point de lumière quand tout est avalé, puis le retour
+        pk = 0.0
+        if 117 <= f <= 124:
+            pk = 0.002 + 0.006 * (f - 117) / 7
+        pt.scale = (max(pk, 0.0001),) * 3
+        pt.hide_render = pk == 0.0
+        pt.keyframe_insert('scale', frame=f)
+        pt.keyframe_insert('hide_render', frame=f)
+        if f < 38:
+            e = 0.0
+        elif f < 121:
+            e = 1.5 + 6 * smooth01((f - 40) / 70) + 14 * smooth01((f - 108) / 12)
+        elif f < 125:
+            e = 0.0
+        else:
+            e = 60 * math.exp(-(f - 125) / 2.5) + 3 * math.exp(-(f - 125) / 15)
+        lt.data.energy = e
+        lt.data.keyframe_insert('energy', frame=f)
+        t = f - 125
+        rs = max(0.0005, 0.65 * (1 - math.exp(-t / 3.0))) if t >= 0 else 0.0005
+        shk.scale = (rs, rs, rs)
+        shk.hide_render = t < 0
+        shk.keyframe_insert('scale', frame=f)
+        shk.keyframe_insert('hide_render', frame=f)
+        svis.default_value = 0.4 * math.exp(-max(0, t - 2) / 7.0) if t >= 0 else 0.0
+        svis.keyframe_insert('default_value', frame=f)
+    for o in (hor, lens, disk, pt, shk):
+        K.interp(o, 'LINEAR')
+    for m_ in (hor_m, lens_m, acc_m, shock_m):
+        K.interp(m_.node_tree, 'LINEAR')
+
+    # poussière de lumière qui spirale vers le trou (dans le plan du disque)
+    dust_ms = [K.not_a_lamp(K.light_mat(f'Poussiere{i}', c, 30.0)) for i, c in enumerate(((1.0, 0.7, 0.35), LED_CYAN, (1.0, 0.9, 0.8)))]
+    Rd = disk.rotation_euler.to_matrix()
+    dust = []
+    for i in range(110):
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=rnd.uniform(0.0012, 0.0026), subdivisions=1, location=tuple(Sw))
+        o = active()
+        o.data.materials.append(dust_ms[i % 3])
+        dust.append((o, rnd.uniform(0.05, 0.26), rnd.uniform(0, 6.28), rnd.gauss(0, 0.006), rnd.uniform(46, 70)))
+    for f in range(1, N + 1):
+        for o, r0, a0, h, fs in dust:
+            on = fs <= f < 121
+            o.hide_render = not on
+            if on:
+                u = (f - fs) / (121 - fs)
+                r = r0 * (1 - 0.9 * u ** 1.4)
+                a = a0 - 0.9 * (f - fs) * (0.05 / max(r, 0.012)) ** 1.2
+                o.location = Sw + Rd @ Vector((r * math.cos(a), r * math.sin(a), h * (1 - u)))
+            else:
+                o.location = Sw
+            o.keyframe_insert('location', frame=f)
+            o.keyframe_insert('hide_render', frame=f)
+    for o, *_ in dust:
+        K.interp(o, 'LINEAR')
+
+    neon_m = K.light_mat('NeonBED', (1.0, 0.45, 0.85), 0.0)
+    tx = text('Neon3BED', '3 IN A BED', 0.15, neon_m, None, font='Saira-BlackItalic.ttf', bevel=0.004, fill='NONE', bevel_res=3)
+    tx.location = (-0.80, 0.012, 1.62)
+    tx.rotation_euler = (math.radians(90), 0, 0)
+    K.key_socket(neon_m, K.emit_socket(neon_m),
+                 [(1, 0.0), (142, 0.0), (143, 3.0), (144, 0.2), (146, 4.0), (147, 0.6), (149, 5.0), (180, 5.0)], mode='CONSTANT')
+
+    # caméras : 1 les trois fléchettes (1-39), 2 orbite autour du trou (40-121), 3 face au retour (122-138), 4 bar (139-180)
+    W20 = to_world(root, S)
+    C = to_world(root, Vector((0, 0, 0)))
+    cam1, t1 = camera((W20.x + 0.17, W20.y - 0.50, W20.z + 0.05), (W20.x, W20.y, W20.z - 0.02), lens=50, fstop=3.5)
+    key(cam1, 'location', [(1, (W20.x + 0.17, W20.y - 0.50, W20.z + 0.05)), (39, (W20.x + 0.11, W20.y - 0.42, W20.z + 0.03))], 'BEZIER')
+    cam1.data.dof.focus_object = t1
+    cam1.data.clip_start = 0.01
+    pts = []
+    rs_ = random.Random(5)
+    for f in range(40, 122, 3):
+        u = (f - 40) / 81
+        th = math.radians(32 - 60 * u)
+        dd = 0.62 - 0.15 * smooth01((u - 0.55) / 0.45)
+        jit = 0.002 + 0.010 * P(f)
+        pts.append((f, (Sw.x + dd * math.sin(th) + rs_.uniform(-jit, jit), Sw.y - dd * math.cos(th) + rs_.uniform(-jit, jit),
+                        Sw.z - 0.04 + 0.08 * u + rs_.uniform(-jit, jit))))
+    cam2, t2 = camera(pts[0][1], tuple(Sw), lens=30, fstop=4.0)
+    key(cam2, 'location', pts, 'BEZIER')
+    cam2.data.dof.focus_object = t2
+    cam2.data.clip_start = 0.005
+    cam3, t3 = camera((0.04, -0.98, 1.80), (C.x, C.y, C.z + 0.04), lens=30, fstop=5)
+    pts3 = [(122, (0.04, -0.98, 1.80))]
+    for f in range(125, 139):
+        a = 0.012 * math.exp(-(f - 125) / 4)
+        pts3.append((f, (0.04 + rs_.uniform(-a, a) + 0.004 * (f - 125), -0.98 + rs_.uniform(-a, a) + 0.004 * (f - 125),
+                         1.80 + rs_.uniform(-a, a))))
+    key(cam3, 'location', pts3, 'LINEAR')
+    cam3.data.dof.focus_object = t3
+    cam3.data.clip_start = 0.01
+    cam4, t4 = camera((0.50, -1.00, 1.64), (-0.18, 0.0, 1.76), lens=34, fstop=2.8)
+    key(cam4, 'location', [(139, (0.50, -1.00, 1.64)), (180, (0.66, -1.24, 1.62))], 'BEZIER', 'EASE_OUT')
+    cam4.data.dof.focus_object = root
+    cam4.data.clip_start = 0.01
+    for f, c in ((1, cam1), (40, cam2), (122, cam3), (139, cam4)):
+        sc.timeline_markers.new(f'plan{f}', frame=f).camera = c
+    sc.camera = cam1
+    K.fade_io(sc, N, fade_in=3, fade_out=9)
+    return sc
+
+
 SCENES = {'cible_reel': scene_cible, 'demo_cible': scene_demo, 'demo_hattrick': scene_hattrick,
-          'demo_explosion': scene_explosion}
+          'demo_explosion': scene_explosion, 'demo_trounoir': scene_trou_noir}

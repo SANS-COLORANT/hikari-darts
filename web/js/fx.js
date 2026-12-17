@@ -3,8 +3,8 @@ import { html, cls, FAM_LABEL } from './h.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { onEvents, store } from './net.js';
 import { play, hitSound } from './sound.js';
+import { HitFx, HIT_DUR, register } from './hitfx.js';
 
-const FAM_COLOR = { S: '#ffd6a0', D: '#ff3e8a', T: '#39e6ff', BULL: '#ffcc3d', MISS: '#5a6496' };
 let seq = 0;
 
 function playerColor(i) {
@@ -122,6 +122,9 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
   const videoRef = useRef(null);
   const canvas = useRef(null);
   const parts = useRef(null);
+  const hitCanvas = useRef(null);
+  const hitfx = useRef(null);
+  const overlay = useRef(null);
 
   // fin (ou échec) d'une vidéo : en cas d'échec avant lecture, on rejoue l'animation CSS prévue
   const videoDone = (id, failed) => {
@@ -136,6 +139,13 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
 
   useEffect(() => {
     if (canvas.current) parts.current = new Particles(canvas.current);
+    hitfx.current = !low && hitCanvas.current ? new HitFx(hitCanvas.current) : null;
+    const unreg = hitfx.current ? register(hitfx.current) : null;
+    // l'écran de jeu tremble sous les gros coups (le texte de l'effet, lui, reste stable)
+    const shakeTarget = () => {
+      const st = overlay.current && overlay.current.closest('.stage');
+      return st ? st.querySelector('.gamewrap') : null;
+    };
     const add = (kind, data, ttl) => {
       const id = ++seq;
       setItems((list) => [...list.filter((x) => !(x.kind === kind && kind !== 'note')), { id, kind, ...data }]);
@@ -153,26 +163,36 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
       videoRef.current = v;
       setVideo(v);
       if (onVideo) onVideo(v);
-      setItems((list) => list.filter((x) => x.kind !== 'hit' && x.kind !== 'banner'));
+      setItems((list) => list.filter((x) => x.kind !== 'hit' && x.kind !== 'banner' && x.kind !== 'veil'));
+      if (hitfx.current) hitfx.current.clear();
       return found.key;
     };
 
-    return onEvents((events) => {
+    const off = onEvents((events) => {
       const layout = store.state && store.state.game && store.state.game.layout;
       for (const e of events) {
         switch (e.type) {
           case 'hit': {
             if (e.auto) break;
             hitSound(e.hit);
-            const fam = e.hit.family;
-            const big = e.hit.ring === 'MISS' ? 'MISS' : e.hit.family === 'BULL' ? 'BULL' : String(e.hit.number);
-            const small = e.hit.ring === 'MISS' ? '' : e.hit.ring === 'DB' ? 'DOUBLE' : FAM_LABEL[fam];
-            add('hit', { fam, big, small, points: e.points, board: layout === 'board' }, 1000);
+            const h = e.hit;
+            const fam = h.family;
+            const miss = h.ring === 'MISS';
+            // effet : S, D, T, T20, BULL (simple bull), DBULL (double bull), MISS
+            const kind = miss ? 'MISS' : h.code === 'T20' ? 'T20' : h.ring === 'DB' ? 'DBULL' : fam === 'BULL' ? 'BULL' : fam;
+            const center = kind === 'T20' || kind === 'BULL' || kind === 'DBULL';
+            const big = miss ? 'MISS' : kind === 'T20' ? 'T20' : fam === 'BULL' ? 'BULL' : String(h.number);
+            const small = { T20: 'TRIPLE 20', BULL: 'SIMPLE BULL', DBULL: 'DOUBLE BULL', MISS: '' }[kind] ?? FAM_LABEL[fam];
+            const board = layout === 'board';
+            const ms = HIT_DUR[kind] * 1000;
+            add('hit', { fam, fx: kind, big, small, points: e.points, board, center }, ms + 80);
+            if (!low && (center || miss)) add('veil', { fx: kind }, ms);
+            if (hitfx.current) {
+              const [x, y] = center ? [960, 470] : board ? [1230, 560] : [1110, 470];
+              hitfx.current.play(kind, x, y, shakeTarget());
+            }
             if (e.note && e.quality !== 'neutral' || (e.note && layout === 'board')) {
               add('note', { text: e.note, tone: e.quality }, 1400);
-            }
-            if (fam === 'T' || fam === 'D' || fam === 'BULL') {
-              burst(layout === 'board' ? 1300 : 1250, 460, FAM_COLOR[fam], fam === 'BULL' ? 70 : 40, fam === 'BULL' ? 18 : 13);
             }
             break;
           }
@@ -275,13 +295,16 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
         }
       }
     });
+    return () => { off(); if (unreg) unreg(); };
   }, [low]);
 
-  return html`<${VideoFx} cur=${video} onDone=${videoDone} skippable=${skippable} /><div class="overlay">
+  return html`<${VideoFx} cur=${video} onDone=${videoDone} skippable=${skippable} /><div class="overlay" ref=${overlay}>
+    ${items.filter((it) => it.kind === 'veil').map((it) => html`<div key=${it.id} class=${cls('hitveil', 'v-' + it.fx)} />`)}
+    ${!low && html`<canvas class="hitfx" ref=${hitCanvas} width="1920" height="1080" />`}
     <canvas class="particles" ref=${canvas} width="1920" height="1080" />
     ${items.map((it) => {
       if (it.kind === 'hit') {
-        return html`<div key=${it.id} class=${cls('hitpop', 'fam-' + it.fam, it.board && 'board')}>
+        return html`<div key=${it.id} class=${cls('hitpop', 'fam-' + it.fam, 'k-' + it.fx, it.board && 'board', it.center && 'center')}>
           ${it.small && html`<small>${it.small}</small>`}<b>${it.big}</b>${it.points ? html`<em>+${it.points}</em>` : null}</div>`;
       }
       if (it.kind === 'note') return html`<div key=${it.id} class=${cls('notepop', it.tone || 'neutral')}>${it.text}</div>`;

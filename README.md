@@ -31,6 +31,11 @@ La lecture de la matrice et le format de configuration reprennent ceux de
   3. tablette seule : elle devient l'écran de jeu, en plein écran, avec les animations et les sons,
      et une barre de boutons tactiles dessous.
 - **Profils joueurs** avec statistiques (PPD, MPR, awards), historique des parties.
+- **Effets de touche** à chaque fléchette, à l'écran, au son et sur la cible : simple (lame de lumière),
+  double (deux lames, deux ondes), triple (trois lames, éclats, l'écran tremble), **triple 20** (éclairs,
+  reflet d'objectif, aberration chromatique), **bull** (rayons qui tournent, onde de choc dorée),
+  **double bull** (un iris de lumière se referme sur le centre puis tout explose) et raté. Sur la cible,
+  les LED reprennent le même effet (le quartier du 20 crépite, l'iris se referme…).
 - **Sons** : vos fichiers enregistrés s'ils existent, sinon des sons synthétisés.
 - **Outils** : calibration de la matrice à l'écran, test de la cible, assistant LED (associer les LED
   aux zones en touchant la cible virtuelle), test LED, import RaspyDarts.
@@ -289,6 +294,10 @@ Plusieurs variantes possibles : `award_1.mp3`, `award_2.mp3`… (tirage au hasar
 |---|---|
 | `hit_S`, `hit_D`, `hit_T`, `hit_bull`, `hit_dbull` | fléchette selon la zone |
 | `hit_T20`, `hit_D16`… | une zone précise (prioritaire) |
+
+Les sons de touche fournis (`hit_s`, `hit_d`, `hit_t`, `hit_t20`, `hit_bull`, `hit_dbull`, `miss`) sont
+calés sur les effets de l'écran (`web/js/hitfx.js`) et générés par
+`python3 tools/sons/sons_touches.py web/sounds`.
 | `miss`, `bust` | raté, bust |
 | `award_hat_trick`, `award_ton80`, `award_high_ton`, `award_low_ton`, `award_three_black`, `award_three_bed`, `award_white_horse`, `award_marks5`… `award_marks9`, `award_shanghai`, `award_perfect`, `award_jackpot`, `award_killer`, `award_checkout`, `award_half` | awards |
 | `award` | tout award sans fichier dédié |

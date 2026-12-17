@@ -18,6 +18,7 @@ AS = [g[2] for g in ZONE_GEO]
 RS = [g[3] for g in ZONE_GEO]
 IS_BULL = [zone_kind(z) in ('SB', 'DB') for z in ZONES]
 ALL = list(range(NB_ZONES))
+ALL_ZONES = list(ZONES)
 
 
 def black_frame():
@@ -81,17 +82,18 @@ class Flash(Effect):
 
 
 class Ripple(Effect):
-    """Un anneau de lumière part d'une zone et s'élargit."""
-    def __init__(self, start, color, origin=(0.0, 0.0), duration=1.1, speed=1.7, width=0.17):
+    """Un anneau de lumière part d'une zone et s'élargit (speed < 0 et r0 > 0 : il se referme, comme un iris)."""
+    def __init__(self, start, color, origin=(0.0, 0.0), duration=1.1, speed=1.7, width=0.17, r0=0.0):
         super().__init__(start, duration)
         self.color = rgb(color)
         self.ox, self.oy = origin
         self.speed = speed
         self.width = width
+        self.r0 = r0
 
     def render(self, frame, t, p):
-        ring = self.speed * t
-        fade = (1 - p) ** 1.2
+        ring = self.r0 + self.speed * t
+        fade = (1 - p) ** 1.2 if self.speed >= 0 else 0.4 + 0.6 * p
         c = self.color
         for i in ALL:
             d = math.hypot(XS[i] - self.ox, YS[i] - self.oy)
@@ -167,6 +169,28 @@ class Pulse(Effect):
         k = math.sin(math.pi * ((p * self.count) % 1.0)) ** 2
         for i in self.ids:
             self.blend(frame, i, self.color, k)
+
+
+class Spokes(Effect):
+    """Rayons de lumière qui partent du centre et tournent (le bull)."""
+    def __init__(self, start, color, duration=1.1, n=8, turn=0.35, width=0.16, a0=0.0):
+        super().__init__(start, duration)
+        self.color = rgb(color)
+        self.n, self.turn, self.width, self.a0 = n, turn, width, a0
+
+    def render(self, frame, t, p):
+        env = min(1.0, t / 0.12) * (1 - p) ** 1.3
+        reach = 0.25 + 0.9 * min(1.0, t / 0.25)
+        step = 2 * math.pi / self.n
+        rot = self.a0 + self.turn * 2 * math.pi * p
+        for i in ALL:
+            if RS[i] > reach:
+                continue
+            d = (AS[i] - rot) % step
+            d = min(d, step - d)
+            k = math.exp(-(d / self.width) ** 2)
+            if k > 0.02:
+                add_px(frame, i, self.color, k * env)
 
 
 class Sparkle(Effect):
@@ -259,12 +283,34 @@ def hit_effects(hit: dict, player_color, now: float) -> list:
     fam = hit['family']
     col = mix(FAMILY[fam], rgb(player_color), 0.25)
     zones = h.zones()
-    fx = [Flash(now, zones, col, 0.6 if fam == 'S' else 0.8)]
-    if fam in ('D', 'T', 'BULL'):
-        ox, oy = zone_center(zones[0])
-        fx.append(Ripple(now, col, (ox, oy), 0.9, speed=1.9, width=0.14))
+    if hit['ring'] == 'DB':
+        # comme à l'écran : un iris de lumière se referme sur le bull, puis tout explose
+        T = 0.18
+        return [Ripple(now, GOLD, (0, 0), T, speed=-1.15 / T, width=0.12, r0=1.15),
+                Flash(now + T, ALL_ZONES, (255, 236, 190), 0.5),
+                Ripple(now + T, GOLD, (0, 0), 1.0, speed=1.6, width=0.2),
+                Ripple(now + T + 0.12, WHITE, (0, 0), 0.8, speed=1.9, width=0.1),
+                Spokes(now + T, GOLD, 1.2, n=10, turn=0.3),
+                Sparkle(now + T + 0.2, GOLD, 1.1, density=0.25)]
     if fam == 'BULL':
-        fx.append(Ripple(now + 0.15, GOLD, (0, 0), 1.0))
+        return [Flash(now, zones, GOLD, 0.8), Ripple(now, GOLD, (0, 0), 0.9, speed=1.7, width=0.18),
+                Spokes(now, GOLD, 1.0, n=8, turn=0.3)]
+    fx = [Flash(now, zones, col, 0.55 if fam == 'S' else 0.75)]
+    ox, oy = zone_center(zones[0])
+    if hit['code'] == 'T20':
+        # l'éclair : le quartier du 20 crépite, deux ondes, des étincelles cyan
+        fx += [Strobe(now, (200, 250, 255), 0.4, 14, zones=['SO20', 'SI20', 'T20', 'D20']),
+               Ripple(now, col, (ox, oy), 0.8, speed=2.2, width=0.12),
+               Ripple(now + 0.08, WHITE, (ox, oy), 0.7, speed=2.4, width=0.08),
+               Sparkle(now + 0.05, CYAN, 0.6, density=0.3)]
+    elif fam == 'T':
+        for k in range(3):
+            fx.append(Ripple(now + 0.05 * k, col, (ox, oy), 0.7, speed=2.0 + 0.3 * k, width=0.1))
+    elif fam == 'D':
+        for k in range(2):
+            fx.append(Ripple(now + 0.07 * k, col, (ox, oy), 0.75, speed=1.9 + 0.3 * k, width=0.12))
+    else:
+        fx.append(Ripple(now, col, (ox, oy), 0.5, speed=1.6, width=0.08))
     return fx
 
 

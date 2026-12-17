@@ -4,6 +4,7 @@ import { action, send, store } from '../net.js';
 import { Board } from '../board.js';
 import qrcode from '/static/vendor/qrcode.mjs';
 import { TopBar, Hints, Rows, MENU_HINTS } from './common.js';
+import { HallOfFame } from './ranking.js';
 
 function qrData(url) {
   try {
@@ -32,6 +33,7 @@ export function Attract() {
       <img src=${img} alt="" />
       <div><div class="t">Tablette ou téléphone</div><div class="u">Scannez pour piloter la borne : ${url}</div></div>
     </div>`}
+    <${HallOfFame} />
     <div class="status">
       ${hw.sim ? html`<div>MODE SIMULATION · touchez la cible virtuelle pour lancer</div>` : html`
         <div>CIBLE ${hw.matrix === 'gpio' ? `GPIO · ${hw.keys} SEGMENTS CALIBRÉS` : 'NON BRANCHÉE'}</div>
@@ -47,7 +49,8 @@ export function Menu() {
   const cats = info.categories;
   const ci = st.cursor.cat;
   const cat = cats[ci];
-  const items = cat.id === 'system' ? info.system : info.presets.filter((p) => p.category === cat.id);
+  const items = cat.id === 'system' ? info.system : cat.id === 'ranking' ? (info.ranking || [])
+    : info.presets.filter((p) => p.category === cat.id);
   const item = Math.min(st.cursor.item, items.length - 1);
   const history = st.history || [];
   return html`<div>
@@ -55,14 +58,15 @@ export function Menu() {
     <div class="menu">
       <div class="cats">
         ${cats.map((c, i) => html`<button class=${cls('cat', i === ci && 'on')} onClick=${() => action('noop', { cat: i })}>
-          ${c.label}<small>${c.id === 'system' ? 'RÉGLAGES · TESTS' : `${info.presets.filter((p) => p.category === c.id).length} JEUX`}</small></button>`)}
+          ${c.label}<small>${c.id === 'system' ? 'RÉGLAGES · TESTS' : c.id === 'ranking' ? 'MEILLEURS JOUEURS'
+            : `${info.presets.filter((p) => p.category === c.id).length} JEUX`}</small></button>`)}
       </div>
       <div class="cards">
         ${items.map((p, i) => html`<button key=${p.id} class=${cls('card', 'panel', i === item && 'on')}
             onClick=${() => action('ok', { cat: ci, item: i })}>
           <h3>${p.title}</h3>
           <p>${p.subtitle}</p>
-          ${cat.id !== 'system' && html`<div class="tags">
+          ${cat.id !== 'system' && cat.id !== 'ranking' && html`<div class="tags">
             ${p.led && html`<span class="chip led">LUMIÈRE</span>`}
             <span class="chip">${p.min_players === p.max_players ? p.min_players : `${p.min_players}–${p.max_players}`} JOUEURS</span>
           </div>`}

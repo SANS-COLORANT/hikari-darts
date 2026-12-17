@@ -26,6 +26,7 @@ from .games.base import PLAYER_COLORS
 from .led import effects as fx
 from .led import scenes
 from .led.mapping import LedMap, format_indices
+from .ranking import BOARDS as RANK_BOARDS, PERIODS as RANK_PERIODS, Rankings
 
 log = logging.getLogger('hikari.session')
 
@@ -90,7 +91,9 @@ class Session:
         self.leds = leds
         self.notify = notify                   # notify(kind, payload) : 'state' ou 'events'
         self.presets = preset_list()
-        self.cats = CATEGORIES + [{'id': 'system', 'label': 'Système'}]
+        self.cats = CATEGORIES + [{'id': 'ranking', 'label': 'Classement'}, {'id': 'system', 'label': 'Système'}]
+        self.ranking = Rankings()
+        self.rank = {'board': 0, 'period': 0}
         self.screen = 'attract'
         self.cursor = {'cat': 0, 'item': 0, 'row': 0}
         self.game = None
@@ -147,6 +150,8 @@ class Session:
         cat = self.cats[ci]['id']
         if cat == 'system':
             return SYSTEM_ITEMS
+        if cat == 'ranking':
+            return RANK_BOARDS
         return [p for p in self.presets if p['category'] == cat]
 
     # ------------------------------------------------------------------ joueurs
@@ -515,6 +520,9 @@ class Session:
             item = items[i]
             if self.cats[self.cursor['cat']]['id'] == 'system':
                 self.open_system(item['id'])
+            elif self.cats[self.cursor['cat']]['id'] == 'ranking':
+                self.rank['board'] = i
+                self.screen = 'ranking'
             else:
                 self.open_setup(item)
         elif a in ('back', 'menu'):
@@ -755,6 +763,29 @@ class Session:
         elif a in ('back', 'menu'):
             self.leave_system()
 
+    # ------------------------------------------------------------------ classement
+    def ranking_action(self, a, msg):
+        nb, nper = len(RANK_BOARDS), len(RANK_PERIODS)
+        if isinstance(msg.get('board'), int):
+            self.rank['board'] = msg['board'] % nb
+        if isinstance(msg.get('period'), int):
+            self.rank['period'] = msg['period'] % nper
+        if a == 'left':
+            self.rank['board'] = (self.rank['board'] - 1) % nb
+        elif a in ('right', 'ok', 'next'):
+            self.rank['board'] = (self.rank['board'] + 1) % nb
+        elif a == 'up':
+            self.rank['period'] = (self.rank['period'] - 1) % nper
+        elif a == 'down':
+            self.rank['period'] = (self.rank['period'] + 1) % nper
+        elif a in ('back', 'menu'):
+            self.screen = 'menu'
+
+    def ranking_state(self):
+        b = RANK_BOARDS[self.rank['board']]
+        r = self.ranking.board(b['id'], RANK_PERIODS[self.rank['period']][0], self.profiles)
+        return {'board': self.rank['board'], 'period': self.rank['period'], **r}
+
     # ------------------------------------------------------------------ profils
     def profile_op(self, msg):
         op = msg.get('op')
@@ -887,7 +918,8 @@ class Session:
         a = msg.get('a')
         now = self.now()
         self.last_activity = now
-        before = (self.screen, self.cursor.get('cat'), self.cursor.get('item'), self.cursor.get('row'))
+        before = (self.screen, self.cursor.get('cat'), self.cursor.get('item'), self.cursor.get('row'),
+                  self.rank['board'], self.rank['period'])
         s = self.screen
         if s == 'attract':
             if a in ('ok', 'next', 'menu', 'up', 'down', 'left', 'right'):
@@ -910,6 +942,8 @@ class Session:
         elif s == 'profiles':
             if a in ('back', 'menu', 'ok'):
                 self.screen = 'menu'
+        elif s == 'ranking':
+            self.ranking_action(a, msg)
         elif s == 'calibrate':
             self.calib_action(a, msg)
         elif s == 'boardtest':
@@ -922,7 +956,8 @@ class Session:
             self.ledtest_action(a, msg)
         elif s == 'power':
             self.power_action(a, msg)
-        after = (self.screen, self.cursor.get('cat'), self.cursor.get('item'), self.cursor.get('row'))
+        after = (self.screen, self.cursor.get('cat'), self.cursor.get('item'), self.cursor.get('row'),
+                 self.rank['board'], self.rank['period'])
         if self.screen != 'ledmap' and self.screen != 'ledtest' and self.leds.raw_fn is not None:
             self.leds.raw_fn = None
         if after != before:
@@ -945,7 +980,7 @@ class Session:
                 self.next_player(now)
             if g.phase == 'over' and self.over_at and now - self.over_at >= 7.0:
                 self.show_results()
-        if self.screen in ('menu', 'setup', 'settings', 'profiles', 'results') and \
+        if self.screen in ('menu', 'setup', 'settings', 'profiles', 'results', 'ranking') and \
                 now - self.last_activity > 300:
             self.screen = 'attract'
             self.changed()
@@ -1025,6 +1060,10 @@ class Session:
             st['power'] = {'rows': [l for _, l in POWER_ROWS], 'row': self.power_row}
         if s == 'menu':
             st['history'] = read_history(6)[::-1]
+        if s == 'ranking':
+            st['ranking'] = self.ranking_state()
+        if s == 'attract' and self.profiles:
+            st['hall'] = self.ranking.summary(self.profiles)       # podiums qui défilent sur l'écran d'attente
         return st
 
     def setup_state(self):

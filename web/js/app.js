@@ -8,6 +8,7 @@ import { Board, zoneToSegment } from './board.js';
 import { Attract, Menu, Setup } from './screens/menus.js';
 import { Game } from './screens/game.js';
 import { Results, Settings, Profiles, Calibrate, BoardTest, LedMap, LedTest, Power } from './screens/system.js';
+import { Ranking } from './screens/ranking.js';
 
 const path = location.pathname.replace(/\/+$/, '');
 const VIEW = path.endsWith('/remote') ? 'remote' : 'borne';
@@ -103,6 +104,7 @@ function Screen() {
     case 'results': return html`<${Results} />`;
     case 'settings': return html`<${Settings} />`;
     case 'profiles': return html`<${Profiles} />`;
+    case 'ranking': return html`<${Ranking} />`;
     case 'calibrate': return html`<${Calibrate} />`;
     case 'boardtest': return html`<${BoardTest} />`;
     case 'ledmap': return html`<${LedMap} />`;

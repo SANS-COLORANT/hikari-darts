@@ -191,6 +191,20 @@ Un préréglage « Extendart ED110 7*10 » de RaspyDarts est aussi dans `config/
   il s'ouvre ensuite comme une application.
 - Tablette seule (pas d'écran du haut) : la tablette devient l'écran de jeu, voir ci-dessous.
 
+### Classement
+
+Menu **Classement** : six tableaux (01, Cricket, Count-Up, Victoires, Awards, Meilleur tour), chacun avec
+un podium des trois premiers puis la suite, *depuis toujours*, sur *30 jours* ou sur *7 jours*.
+◀ ▶ change de tableau, ▲ ▼ de période (ou toucher les onglets). Sur l'écran d'attente, les podiums
+défilent comme les meilleurs scores d'une borne d'arcade.
+
+- Les classements sont calculés à partir de `data/history.jsonl` sur le Raspberry (une ligne par partie,
+  quelques centaines d'octets : des années de jeu tiennent en quelques Mo sur la carte SD).
+- Seuls les joueurs qui ont un profil sont classés (*Système > Joueurs*, ou « Nommer » en préparant la
+  partie). Un joueur renommé garde ses résultats.
+- 01 : moyenne de points par fléchette sur toutes ses fléchettes ; Cricket : moyenne de marques par tour ;
+  Count-Up et Meilleur tour : meilleur score ; Awards : nombre d'awards (le ton 80 départage).
+
 ### Tablette seule (pas d'écran du haut)
 
 Tant qu'aucun écran n'est branché sur la borne, l'appli (ou `/remote` dans le navigateur) affiche

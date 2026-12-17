@@ -23,6 +23,7 @@ from .config import ROOT, DATA_DIR, load_hardware, load_settings
 from .led.drivers import make_driver
 from .led.engine import LedEngine
 from .led.mapping import LedMap, generate_layout
+from .ranking import BOARDS as RANK_BOARDS, PERIODS as RANK_PERIODS
 from .session import Session, SYSTEM_ITEMS
 
 log = logging.getLogger('hikari')
@@ -143,6 +144,7 @@ class Hub:
             videos = embedded
         return {'t': 'info', 'version': __version__, 'zones': ZONES, 'presets': self.session.presets,
                 'categories': self.session.cats, 'system': SYSTEM_ITEMS, 'urls': lan_urls(self.port),
+                'ranking': RANK_BOARDS, 'periods': [label for _, label, _ in RANK_PERIODS],
                 'sounds': sounds, 'videos': videos, 'hw': self.hw_status,
                 'transport': getattr(client, 'transport', 'ws')}
 

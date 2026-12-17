@@ -28,7 +28,8 @@ La lecture de la matrice et le format de configuration reprennent ceux de
   1. écran du haut (HDMI) + téléphone ou tablette comme télécommande : appli Android en Bluetooth
      (sans Wi-Fi), ou navigateur sur le même Wi-Fi ;
   2. écran du haut seul + boutons physiques (ou pavé numérique USB, ou la cible elle-même dans les menus) ;
-  3. tablette seule : elle affiche l'écran de jeu complet et la manette.
+  3. tablette seule : elle devient l'écran de jeu, en plein écran, avec les animations et les sons,
+     et une barre de boutons tactiles dessous.
 - **Profils joueurs** avec statistiques (PPD, MPR, awards), historique des parties.
 - **Sons** : vos fichiers enregistrés s'ils existent, sinon des sons synthétisés.
 - **Outils** : calibration de la matrice à l'écran, test de la cible, assistant LED (associer les LED
@@ -188,8 +189,29 @@ Un préréglage « Extendart ED110 7*10 » de RaspyDarts est aussi dans `config/
 - Une fléchette non détectée : *SAISIE* sur la tablette ouvre une grande cible à toucher.
 - Sur la tablette, ajoutez le site à l'écran d'accueil (menu de Chrome > Ajouter à l'écran d'accueil) :
   il s'ouvre ensuite comme une application.
-- Tablette seule (pas d'écran du haut) : ouvrez `/remote` ; l'écran de jeu complet s'affiche à gauche
-  et la manette à droite. Les sons sortent alors de la tablette.
+- Tablette seule (pas d'écran du haut) : la tablette devient l'écran de jeu, voir ci-dessous.
+
+### Tablette seule (pas d'écran du haut)
+
+Tant qu'aucun écran n'est branché sur la borne, l'appli (ou `/remote` dans le navigateur) affiche
+l'écran de jeu en plein écran. On touche directement les jeux, les options et les lignes des menus.
+Dessous, une barre de boutons change selon l'écran :
+
+- accueil : **JOUER** ;
+- menus et réglages : **RETOUR** ;
+- en partie : **PAUSE**, **ANNULER**, **SAISIE**, **MISS** et **JOUEUR SUIVANT** (qui clignote quand
+  le tour est fini).
+
+Les animations (awards, début de partie, vainqueur) prennent tout l'écran, barre comprise, avec leur
+son. Un toucher les passe. Le bouton **⋯** ouvre les réglages de la tablette :
+
+- **Affichage** : *Automatique* (écran unique tant que rien n'est branché sur la borne),
+  *Tablette seule* ou *Avec l'écran du haut* (la tablette redevient une télécommande).
+- **Son de la tablette** : automatique, toujours actif ou coupé.
+- **Cible Bluetooth** : voir la borne connectée, en choisir une autre.
+
+Sans écran branché, la borne ne lance pas de navigateur au démarrage : le Pi 3 garde sa puissance pour
+la cible, les LED et le Bluetooth (pour le forcer : `HIKARI_KIOSK=1`).
 
 ### Appli Android (Bluetooth, sans Wi-Fi)
 
@@ -203,7 +225,7 @@ ni Wi-Fi ni internet ne sont nécessaires, le téléphone garde sa connexion hab
 
 - Pas besoin d'associer la borne dans les réglages Bluetooth du téléphone.
 - Retour Android = touche RETOUR de la borne. Volume du téléphone = sons de l'appli.
-- Changer de borne : écran « Connexion Bluetooth… » > CHOISIR UNE AUTRE CIBLE.
+- Changer de borne : bouton ⋯ > Changer de cible, ou écran « Connexion Bluetooth… » > CHOISIR UNE AUTRE CIBLE.
 - Sur la borne, le Bluetooth se règle dans `config/hardware.ini`, section `[bluetooth]`
   (nom affiché, `enabled = non` pour le couper).
 - L'APK est compilé par GitHub à chaque modification (`.github/workflows/android.yml`) et déposé sur

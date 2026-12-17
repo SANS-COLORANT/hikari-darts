@@ -2,7 +2,7 @@
 import { html, render, cls } from './h.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { connect, store, useStore, action, hit, NATIVE } from './net.js';
-import { setVolume, setEnabled, unlock, isEnabled } from './sound.js';
+import { setVolume, setEnabled, unlock, preloadAll } from './sound.js';
 import { FxLayer } from './fx.js';
 import { Board, zoneToSegment } from './board.js';
 import { Attract, Menu, Setup } from './screens/menus.js';
@@ -12,6 +12,36 @@ import { Results, Settings, Profiles, Calibrate, BoardTest, LedMap, LedTest, Pow
 const path = location.pathname.replace(/\/+$/, '');
 const VIEW = path.endsWith('/remote') ? 'remote' : 'borne';
 const params = new URLSearchParams(location.search);
+
+// ------------------------------------------------------------------ préférences de la tablette (gardées sur l'appareil)
+// affichage : auto = écran unique tant qu'aucun écran n'est branché sur la borne ; solo ; duo (avec l'écran du haut)
+// son : auto = la tablette joue les sons quand elle est l'écran unique ; on ; off
+const PREFS = { affichage: 'auto', son: 'auto' };
+try { Object.assign(PREFS, JSON.parse(localStorage.getItem('hikari.tablette') || '{}')); } catch { /* stockage indisponible */ }
+const prefListeners = new Set();
+function setPref(k, v) {
+  PREFS[k] = v;
+  try { localStorage.setItem('hikari.tablette', JSON.stringify(PREFS)); } catch { /* stockage indisponible */ }
+  for (const fn of prefListeners) fn();
+}
+function usePrefs() {
+  const [, set] = useState(0);
+  useEffect(() => {
+    const fn = () => set((x) => x + 1);
+    prefListeners.add(fn);
+    return () => prefListeners.delete(fn);
+  }, []);
+  return PREFS;
+}
+
+/** La tablette est-elle l'écran de jeu (et pas une télécommande à côté d'un écran) ? */
+function isSolo() {
+  if (VIEW !== 'remote') return false;
+  if (PREFS.affichage === 'solo') return true;
+  if (PREFS.affichage === 'duo') return false;
+  const c = store.state && store.state.clients;
+  return !c || !c.borne;
+}
 
 // ------------------------------------------------------------------ clavier / pavé numérique / télécommande Bluetooth
 const KEYS = {
@@ -99,7 +129,22 @@ function Toast() {
   return html`<div class=${cls('toast', 'panel', shown.tone)}>${shown.text}</div>`;
 }
 
+/** Retour Android (ou Échap) ferme le panneau ouvert au lieu de revenir en arrière dans le jeu. */
+function useBackCloses(fn) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      fn();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+}
+
 function Manual({ onClose }) {
+  useBackCloses(onClose);
   const tap = (z) => hit(zoneToSegment(z));
   return html`<div class="manual" onClick=${onClose}>
     <div onClick=${(e) => e.stopPropagation()}><${Board} onZone=${tap} /></div>
@@ -113,23 +158,86 @@ function Manual({ onClose }) {
 
 function Offline() {
   if (store.connected) return null;
-  if (NATIVE) {
-    const name = NATIVE.deviceName() || '';
-    return html`<div class="offline">Connexion Bluetooth à la cible…
-      <small>${name ? `Cible : ${name}. ` : ''}Allumez la borne et restez à quelques mètres.</small>
-      <button class="pbtn ghost" onClick=${() => NATIVE.chooseDevice()}>CHOISIR UNE AUTRE CIBLE</button>
-    </div>`;
+  const name = NATIVE ? NATIVE.deviceName() || '' : '';
+  return html`<div class="offline">
+    <div class="offlogo"><b>HIKARI</b><span>DARTS</span></div>
+    <div class="spin" />
+    <div>${NATIVE ? 'Connexion Bluetooth à la borne…' : 'Connexion à la borne…'}</div>
+    <small>${NATIVE ? `${name ? `Cible : ${name}. ` : ''}Allumez la borne et restez à quelques mètres.`
+      : 'Vérifiez que la tablette est sur le même Wi-Fi que le Raspberry.'}</small>
+    ${NATIVE && html`<button class="pbtn ghost" onClick=${() => NATIVE.chooseDevice()}>CHOISIR UNE AUTRE CIBLE</button>`}
+  </div>`;
+}
+
+// ------------------------------------------------------------------ tablette écran unique : barre de commandes et réglages
+const DOTS = html`<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">
+  <circle cx="5" cy="12" r="2.4" fill="currentColor" /><circle cx="12" cy="12" r="2.4" fill="currentColor" />
+  <circle cx="19" cy="12" r="2.4" fill="currentColor" /></svg>`;
+
+/** Commandes selon l'écran : en partie (pause, annuler, saisie, miss, joueur suivant), sinon retour / jouer. */
+function SoloBar({ onManual, onSheet }) {
+  const st = store.state || {};
+  const scr = st.screen;
+  const g = st.game;
+  const inGame = scr === 'game' && g && g.phase !== 'over';
+  const waiting = inGame && g.phase === 'turn_over';
+  const go = (a) => () => { unlock(); action(a); };
+  let main;
+  if (inGame) {
+    main = html`
+      <button class="sbtn" onClick=${go('menu')}>${st.paused ? 'REPRENDRE' : 'PAUSE'}</button>
+      <button class="sbtn" onClick=${go('undo')}>ANNULER</button>
+      <button class="sbtn ghost" onClick=${onManual}>SAISIE</button>
+      <button class="sbtn miss" onClick=${go('miss')}>MISS</button>
+      <button class=${cls('sbtn', 'next', 'wide', waiting && 'hot')} onClick=${go('next')}>JOUEUR SUIVANT</button>`;
+  } else if (!scr || scr === 'attract') {
+    main = html`<span class="grow" /><button class="sbtn next wide" onClick=${go('ok')}>JOUER</button><span class="grow" />`;
+  } else {
+    main = html`<button class="sbtn" onClick=${go('back')}>RETOUR</button><span class="grow" />`;
   }
-  return html`<div class="offline">Connexion à la borne…<small>Vérifiez que la tablette est sur le même Wi-Fi que le Raspberry.</small></div>`;
+  return html`<div class="solobar">${main}
+    <button class="sbtn icon" onClick=${onSheet} aria-label="Réglages de la tablette">${DOTS}</button>
+  </div>`;
+}
+
+function Sheet({ onClose }) {
+  usePrefs();
+  useStore();
+  useBackCloses(onClose);
+  const opt = (k, v, label, sub = '') => html`<button class=${cls('opt', PREFS[k] === v && 'on')} onClick=${() => setPref(k, v)}>
+    <b>${label}</b>${sub && html`<small>${sub}</small>`}</button>`;
+  const c = store.state && store.state.clients;
+  const top = c && c.borne ? 'Un écran est branché sur la borne : télécommande' : 'Aucun écran sur la borne : plein écran';
+  const fs = !NATIVE && document.fullscreenEnabled;
+  return html`<div class="sheet" onClick=${onClose}><div class="sheetbox" onClick=${(e) => e.stopPropagation()}>
+    <h2>Réglages de la tablette</h2>
+    <div class="sgroup"><h3>Affichage</h3><div class="opts">
+      ${opt('affichage', 'auto', 'Automatique', top)}
+      ${opt('affichage', 'solo', 'Tablette seule', 'Le jeu en plein écran ici')}
+      ${opt('affichage', 'duo', 'Avec l’écran du haut', 'La tablette sert de télécommande')}
+    </div></div>
+    <div class="sgroup"><h3>Son de la tablette</h3><div class="opts">
+      ${opt('son', 'auto', 'Automatique', 'Actif quand la tablette est l’écran de jeu')}
+      ${opt('son', 'on', 'Toujours actif')}
+      ${opt('son', 'off', 'Coupé')}
+    </div></div>
+    ${NATIVE && html`<div class="sgroup"><h3>Cible Bluetooth</h3><div class="opts">
+      <div class="opt info"><b>${NATIVE.deviceName() || 'Aucune'}</b><small>${store.connected ? 'Connectée' : 'Non connectée'}</small></div>
+      <button class="opt" onClick=${() => NATIVE.chooseDevice()}><b>Changer de cible</b><small>Rechercher une autre borne</small></button>
+    </div></div>`}
+    <div class="sfoot">
+      ${fs && html`<button class="sbtn ghost" onClick=${() => document.documentElement.requestFullscreen().catch(() => {})}>PLEIN ÉCRAN</button>`}
+      <span class="grow" />
+      <button class="sbtn next" onClick=${onClose}>FERMER</button>
+    </div>
+  </div></div>`;
 }
 
 // ------------------------------------------------------------------ manette de la télécommande
-function Pad({ onManual }) {
+function Pad({ onManual, onSheet }) {
   const st = store.state || {};
   const inGame = st.screen === 'game';
-  const [snd, setSnd] = useState(isEnabled());
   const b = (a, label, c = '') => html`<button class=${cls('pbtn', c)} onClick=${() => action(a)}>${label}</button>`;
-  const toggleSound = () => { const v = !isEnabled(); setEnabled(v); setSnd(v); unlock(); };
   return html`<div class="pad">
     <div class="row2">${b('menu', inGame ? 'PAUSE' : 'RETOUR')}${b('undo', 'ANNULER')}</div>
     ${inGame && html`<div class="row2 grow">${b('miss', 'MISS', 'miss')}${b('next', 'JOUEUR SUIVANT', 'next')}</div>`}
@@ -141,34 +249,50 @@ function Pad({ onManual }) {
     ${!inGame && html`<div class="row2">${b('miss', 'MISS', 'miss')}${b('next', 'SUIVANT', 'next')}</div>`}
     <div class="row2">
       <button class="pbtn ghost" onClick=${onManual}>SAISIE</button>
-      <button class="pbtn ghost" onClick=${toggleSound}>SON ${snd ? 'OUI' : 'NON'}</button>
+      <button class="pbtn ghost" onClick=${onSheet}>RÉGLAGES</button>
     </div>
   </div>`;
 }
 
-function useSoundPolicy() {
+function useSoundPolicy(solo) {
   const st = store.state;
   const vol = st && st.settings_public ? st.settings_public.volume : 0.8;
-  const bornes = st && st.clients ? st.clients.borne : 1;
-  const decided = useRef(false);
   useEffect(() => { setVolume(vol ?? 0.8); }, [vol]);
-  useEffect(() => {
-    if (VIEW === 'borne') { setEnabled(true); return; }
-    // télécommande : le son sort de la borne ; sans écran du haut, la tablette joue les sons
-    if (!decided.current || bornes === 0) setEnabled(bornes === 0);
-    decided.current = true;
-  }, [bornes]);
+  // borne : toujours ; tablette : réglage de l'appli, sinon le son sort de l'écran qui montre le jeu
+  const on = VIEW === 'borne' || (PREFS.son === 'auto' ? solo : PREFS.son === 'on');
+  useEffect(() => { setEnabled(on); }, [on]);
+  // tablette écran unique : sons décodés d'avance pour partir en même temps que les animations
+  const ready = !!(store.info && store.info.sounds);
+  useEffect(() => { if (on && ready && VIEW === 'remote') preloadAll(); }, [on, ready]);
 }
 
 function App() {
   useStore();
+  usePrefs();
   useKeyboard();
-  useSoundPolicy();
+  const solo = isSolo();
+  useSoundPolicy(solo);
   const [manual, setManual] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [playing, setPlaying] = useState(null);
   const st = store.state;
-  const low = st && st.settings_public && st.settings_public.quality === 'low';
+  const low = !solo && st && st.settings_public && st.settings_public.quality === 'low';
   const pc = st && st.game ? st.game.players[st.game.current].color : '#39e6ff';
   const touch = params.has('controls') || (VIEW === 'borne' && params.get('touch') === '1');
+
+  if (solo) {
+    // tablette = écran de jeu : la scène prend tout l'écran, les commandes tactiles sont dans une barre dessous
+    const full = playing && playing.mode === 'full';
+    return html`<div class=${cls('solo', full && 'playing')} style=${`--pc:${pc}`}>
+      <div class="solo-screen"><${Stage} low=${false}>
+        <${Screen} /><${FxLayer} low=${false} skippable=${true} onVideo=${setPlaying} /><${Toast} />
+      </${Stage}></div>
+      <${SoloBar} onManual=${() => setManual(true)} onSheet=${() => setSheet(true)} />
+      ${manual && html`<${Manual} onClose=${() => setManual(false)} />`}
+      ${sheet && html`<${Sheet} onClose=${() => setSheet(false)} />`}
+      <${Offline} />
+    </div>`;
+  }
 
   const inner = html`<${Screen} /><${FxLayer} low=${low} /><${Toast} />
     ${touch && st && st.screen === 'game' && html`<div class="bornebar">
@@ -182,8 +306,9 @@ function App() {
   if (VIEW === 'remote') {
     return html`<div class="remote" style=${`--pc:${pc}`}>
       <div class="screen"><${Stage} low=${true}>${inner}</${Stage}></div>
-      <${Pad} onManual=${() => setManual(true)} />
+      <${Pad} onManual=${() => setManual(true)} onSheet=${() => setSheet(true)} />
       ${manual && html`<${Manual} onClose=${() => setManual(false)} />`}
+      ${sheet && html`<${Sheet} onClose=${() => setSheet(false)} />`}
       <${Offline} />
     </div>`;
   }

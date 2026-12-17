@@ -9,6 +9,14 @@ pgrep -f -- "--kiosk.*hikari" >/dev/null && exit 0
 pgrep -f -- "--kiosk.*8080" >/dev/null && exit 0
 BOOT_PAGE="file://$APP_DIR/web/boot.html?url=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$URL" 2>/dev/null || echo "")"
 [ -f "$APP_DIR/web/boot.html" ] || BOOT_PAGE="$URL"
+# Aucun écran branché (tablette seule) : pas de navigateur, le Pi 3 garde sa puissance pour la cible,
+# les LED et le Bluetooth. Un écran branché plus tard sera utilisé au démarrage suivant.
+# HIKARI_KIOSK=1 force le lancement (écran que le Pi ne détecte pas).
+STATUS="$(cat /sys/class/drm/card*-*/status 2>/dev/null)"
+if [ "${HIKARI_KIOSK:-}" != 1 ] && [ -n "$STATUS" ] && ! grep -qx connected <<<"$STATUS"; then
+  logger -t hikari-kiosk "aucun écran branché : navigateur non lancé (tablette seule)" 2>/dev/null
+  exit 0
+fi
 BROWSER="$(command -v chromium || command -v chromium-browser)"
 exec "$BROWSER" --kiosk --noerrdialogs --disable-infobars --disable-session-crashed-bubble \
   --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 \

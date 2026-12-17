@@ -35,6 +35,7 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -44,8 +45,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Écran unique : l'interface HIKARI (télécommande en paysage) dans une WebView,
- * reliée à la borne par BtLink au lieu du WebSocket.
+ * L'interface HIKARI dans une WebView, reliée à la borne par BtLink au lieu du WebSocket.
+ * Sans écran branché sur la borne, la tablette est l'écran de jeu (plein écran, animations, sons) ;
+ * avec un écran du haut, elle sert de télécommande. Le choix est fait par la page (réglages de la tablette).
  */
 public class MainActivity extends Activity implements BtLink.Listener {
 
@@ -93,6 +95,10 @@ public class MainActivity extends Activity implements BtLink.Listener {
         s.setTextZoom(100);
         web.setWebViewClient(new AssetClient(getAssets()));
         web.setWebChromeClient(new WebChromeClient());
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);         // pas de halo quand on glisse au bord
+        web.setLongClickable(false);                           // pas de menu ni de vibration à l'appui long
+        web.setOnLongClickListener(v -> true);
+        web.setHapticFeedbackEnabled(false);
         web.addJavascriptInterface(new Bridge(), "HikariNative");
         setContentView(web);
         hideSystemBars();
@@ -519,8 +525,12 @@ public class MainActivity extends Activity implements BtLink.Listener {
                 return notFound();
             }
             try {
-                InputStream in = assets.open(asset);
                 String mime = mimeOf(asset);
+                if (mime.startsWith("video/")) {
+                    Map<String, String> rh = request.getRequestHeaders();
+                    return media(asset, mime, rh == null ? null : rh.get("Range"));
+                }
+                InputStream in = assets.open(asset);
                 WebResourceResponse r = new WebResourceResponse(mime,
                         mime.startsWith("text/") || mime.endsWith("json") || mime.endsWith("svg+xml") ? "utf-8" : null, in);
                 Map<String, String> headers = new HashMap<>();
@@ -530,6 +540,64 @@ public class MainActivity extends Activity implements BtLink.Listener {
             } catch (IOException e) {
                 return notFound();
             }
+        }
+
+        // Vidéos : le lecteur d'Android les lit par morceaux (en-tête Range) ; on répond 206 avec le morceau demandé.
+        // La dernière vidéo lue reste en mémoire (quelques Mo) : ses morceaux suivants ne relisent pas l'APK.
+        private String cachedName;
+        private byte[] cachedBytes;
+
+        private synchronized byte[] bytesOf(String asset) throws IOException {
+            if (!asset.equals(cachedName)) {
+                try (InputStream in = assets.open(asset)) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(4 * 1024 * 1024);
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    cachedBytes = out.toByteArray();
+                    cachedName = asset;
+                }
+            }
+            return cachedBytes;
+        }
+
+        private WebResourceResponse media(String asset, String mime, String range) throws IOException {
+            byte[] all = bytesOf(asset);
+            int len = all.length;
+            Map<String, String> h = new HashMap<>();
+            h.put("Accept-Ranges", "bytes");
+            h.put("Cache-Control", "no-cache");
+            if (range != null && range.startsWith("bytes=")) {
+                long start;
+                long end = len - 1;
+                try {
+                    String[] p = range.substring(6).split(",")[0].trim().split("-", 2);
+                    if (p[0].isEmpty()) {                                   // « bytes=-500 » : les 500 derniers
+                        start = Math.max(0, len - Long.parseLong(p[1].trim()));
+                    } else {
+                        start = Long.parseLong(p[0].trim());
+                        if (p.length > 1 && !p[1].trim().isEmpty()) {
+                            end = Math.min(Long.parseLong(p[1].trim()), len - 1);
+                        }
+                    }
+                } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+                    start = 0;
+                }
+                if (start >= len || start > end) {
+                    h.put("Content-Range", "bytes */" + len);
+                    return new WebResourceResponse(mime, null, 416, "Range Not Satisfiable", h,
+                            new ByteArrayInputStream(new byte[0]));
+                }
+                int n = (int) (end - start + 1);
+                h.put("Content-Range", "bytes " + start + "-" + end + "/" + len);
+                h.put("Content-Length", String.valueOf(n));
+                return new WebResourceResponse(mime, null, 206, "Partial Content", h,
+                        new ByteArrayInputStream(all, (int) start, n));
+            }
+            h.put("Content-Length", String.valueOf(len));
+            return new WebResourceResponse(mime, null, 200, "OK", h, new ByteArrayInputStream(all));
         }
 
         private static WebResourceResponse notFound() {
@@ -553,6 +621,8 @@ public class MainActivity extends Activity implements BtLink.Listener {
             if (n.endsWith(".ogg")) return "audio/ogg";
             if (n.endsWith(".wav")) return "audio/wav";
             if (n.endsWith(".m4a")) return "audio/mp4";
+            if (n.endsWith(".mp4") || n.endsWith(".m4v")) return "video/mp4";
+            if (n.endsWith(".webm")) return "video/webm";
             return "application/octet-stream";
         }
     }

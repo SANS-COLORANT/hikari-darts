@@ -26,7 +26,7 @@ export function Attract() {
     <div class="logo">
       <h1>HIKARI</h1>
       <div class="tag">DARTS</div>
-      <div class="press">Lancez une fléchette ou appuyez sur OK pour jouer</div>
+      <div class="press">Lancez une fléchette ou ${store.view === 'remote' ? 'touchez l’écran' : 'appuyez sur OK'} pour jouer</div>
     </div>
     ${img && html`<div class="qrcard panel">
       <img src=${img} alt="" />

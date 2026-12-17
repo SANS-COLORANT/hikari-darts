@@ -48,6 +48,21 @@ async function loadBuffer(url) {
   return p;
 }
 
+/** Charge et décode à l'avance tous les sons fournis (tablette : le son d'un award part avec sa vidéo). */
+let preloaded = false;
+export function preloadAll() {
+  const s = store.info && store.info.sounds;
+  if (preloaded || !s || !ac()) return;
+  preloaded = true;
+  const urls = Object.values(s).flat();
+  let i = 0;
+  const step = () => {                       // un par un, sans bloquer l'affichage
+    if (i >= urls.length) return;
+    loadBuffer(urls[i++]).then(() => setTimeout(step, 30));
+  };
+  step();
+}
+
 function fileFor(key) {
   const s = store.info && store.info.sounds;
   if (!s) return null;

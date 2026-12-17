@@ -194,7 +194,7 @@ function TurnOver({ game, auto }) {
       onClick=${() => action('next')}>
     <div>
       <h2>${bust ? 'BUST' : game.message === 'HALF-IT' ? 'HALF-IT' : 'RETIREZ VOS FLÉCHETTES'}</h2>
-      <p>${nxt && html`Joueur suivant : <b>${nxt.name}</b> · `}${auto ? 'changement automatique' : 'appuyez sur OK'}</p>
+      <p>${nxt && html`Joueur suivant : <b>${nxt.name}</b> · `}${auto ? 'changement automatique' : store.view === 'remote' ? 'touchez ici pour continuer' : 'appuyez sur OK'}</p>
     </div>
     <div class="tt"><span class="label">CE TOUR</span><b>${game.turn_total}</b></div>
     ${auto ? html`<div class="bar"><i key=${game.current + '-' + game.round} style=${`animation-duration:${auto}s`} /></div>` : null}

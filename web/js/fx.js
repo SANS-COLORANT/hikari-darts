@@ -70,7 +70,7 @@ function videoMode(low, kind) {
   return m;
 }
 
-function VideoFx({ cur, onDone }) {
+function VideoFx({ cur, onDone, skippable = false }) {
   const ref = useRef(null);
   const sounded = useRef(0);
   // le son part à la première image affichée (le décodeur du Pi met un instant à démarrer)
@@ -92,11 +92,15 @@ function VideoFx({ cur, onDone }) {
   if (!cur) return null;
   const generic = cur.kind === 'award' && cur.big;      // vidéo d'award générique : le nom de l'award est écrit dessus
   // superposée : un voile assombrit le jeu dessous pour que l'animation reste lisible
+  // tablette : toucher l'animation la termine (seulement les plein écran : la superposée est courte)
+  const skip = skippable && cur.mode === 'full';
   return html`${cur.mode === 'over' && html`<div key=${'v' + cur.id} class=${cls('vfx-veil', 'vk-' + cur.kind)} />`}
-  <div key=${cur.id} class=${cls('vfx', cur.mode, 'vk-' + cur.kind, generic && 'gen')} style=${`--c:${cur.color || '#39e6ff'}`}>
+  <div key=${cur.id} class=${cls('vfx', cur.mode, 'vk-' + cur.kind, generic && 'gen', skip && 'skip')}
+    style=${`--c:${cur.color || '#39e6ff'}`} onPointerDown=${skip ? (e) => { e.stopPropagation(); onDone(cur.id); } : null}>
     <video ref=${ref} src=${cur.url} muted playsinline disablepictureinpicture preload="auto"
       onPlaying=${onPlaying} onEnded=${() => onDone(cur.id)} onError=${() => onDone(cur.id, true)} />
     ${(cur.big || cur.small) && html`<div class="vfx-text">${cur.big && html`<b>${cur.big}</b>`}${cur.small && html`<small>${cur.small}</small>`}</div>`}
+    ${skip && html`<div class="vfx-skip">Toucher pour passer</div>`}
   </div>`;
 }
 
@@ -112,7 +116,7 @@ function Award({ item }) {
   </div>`;
 }
 
-export function FxLayer({ low = false }) {
+export function FxLayer({ low = false, onVideo = null, skippable = false }) {
   const [items, setItems] = useState([]);
   const [video, setVideo] = useState(null);
   const videoRef = useRef(null);
@@ -125,6 +129,7 @@ export function FxLayer({ low = false }) {
     if (!cur || cur.id !== id) return;
     videoRef.current = null;
     setVideo(null);
+    if (onVideo) onVideo(null);
     if (failed && cur.sound) play(cur.sound);
     if (failed && cur.fallback) cur.fallback();
   };
@@ -147,6 +152,7 @@ export function FxLayer({ low = false }) {
       const v = { id: ++seq, mode, url: found.url, key: found.key, ...req };
       videoRef.current = v;
       setVideo(v);
+      if (onVideo) onVideo(v);
       setItems((list) => list.filter((x) => x.kind !== 'hit' && x.kind !== 'banner'));
       return found.key;
     };
@@ -271,7 +277,7 @@ export function FxLayer({ low = false }) {
     });
   }, [low]);
 
-  return html`<${VideoFx} cur=${video} onDone=${videoDone} /><div class="overlay">
+  return html`<${VideoFx} cur=${video} onDone=${videoDone} skippable=${skippable} /><div class="overlay">
     <canvas class="particles" ref=${canvas} width="1920" height="1080" />
     ${items.map((it) => {
       if (it.kind === 'hit') {

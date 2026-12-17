@@ -606,10 +606,10 @@ def led_pcb(root, zones):
     return chips
 
 
-def dart_rig(name, mats, root, seg, ring, num, frac, side, tilt, yaw, roll, depth=0.006):
+def dart_rig(name, mats, root, seg, ring, num, frac, side, tilt, yaw, roll, depth=0.006, point=None):
     """Repère « pose » à la position finale (axe Z = sortie de la cible), fléchette enfant qui se déplace sur cet axe.
-    La pose suit le segment : la fléchette bouge avec lui (enfoncement, vue éclatée)."""
-    p = to_world(root, board_point(ring, num, frac, side))
+    La pose suit le segment : la fléchette bouge avec lui (enfoncement, vue éclatée). point = position libre (bull)."""
+    p = to_world(root, point if point is not None else board_point(ring, num, frac, side))
     out = Vector((math.sin(math.radians(yaw)), -1.0, math.sin(math.radians(tilt)))).normalized()
     pose = empty(name + '_pose', tuple(p - out * depth))
     pose.rotation_euler = (out.to_track_quat('Z', 'Y') @ Quaternion((0, 0, 1), math.radians(roll))).to_euler()
@@ -798,4 +798,140 @@ def scene_demo(quality):
     return sc
 
 
-SCENES = {'cible_reel': scene_cible, 'demo_cible': scene_demo}
+RING_ORDER = ['DB', 'SB', 'SI', 'T', 'SO', 'D']
+
+
+def bake_lights(objs_by_zone, fn, n):
+    """Clés d'allumage image par image ; fn(zone, image) -> (couleur, intensité). Clés seulement aux changements."""
+    for z, objs in objs_by_zone.items():
+        prev = None
+        for f in range(1, n + 1):
+            c, v = fn(z, f)
+            cur = (tuple(round(x, 3) for x in c), round(v, 3))
+            if cur != prev or f == n:
+                for ob in objs:
+                    ob['led'], ob['glow'] = c, v
+                    ob.keyframe_insert('["glow"]', frame=f)
+                    ob.keyframe_insert('["led"]', frame=f)
+            prev = cur
+
+
+def bake_depth(zones, fn, n):
+    """Avancée des segments vers la salle (m) image par image ; fn(zone, image) -> z."""
+    for z, o in zones.items():
+        last = None
+        for f in range(1, n + 1):
+            v = fn(z, f)
+            if last is None or abs(v - last) > 1e-7 or f in (1, n):
+                o.location = (0, 0, v)
+                o.keyframe_insert('location', index=2, frame=f)
+            last = v
+        K.interp(o, 'LINEAR', 'location')
+
+
+def scene_hattrick(quality):
+    """HAT TRICK réaliste (5 s) : 1 trois fléchettes dans le bull, anneaux de lumière concentriques,
+    2 macro en orbite autour des trois fléchettes, 3 la cible ondule comme une membrane + spirale de lumière,
+    4 néon HAT TRICK dans le bar."""
+    N = 150
+    sc = K.reset(N, quality, world=(0.002, 0.002, 0.003), world_strength=1.0)
+    sc.cycles.volume_step_rate = 4.0
+    root, zones = build_board()
+    lounge(tuple(root.location), dim=0.5)
+    mats = {}
+    bull = zones['DB']
+    HITS = [14, 26, 38]
+    spots = [Vector((-0.0042, 0.0030, 0)), Vector((0.0045, 0.0022, 0)), Vector((0.0004, -0.0046, 0))]
+    rigs = [dart_rig(f'Flechette{k}', mats, root, bull, None, None, 0, 0, tilt, yaw, roll, point=spots[k])
+            for k, (tilt, yaw, roll) in enumerate(((9, -4, 15), (11, 3, 55), (7, 0, 95)))]
+    for k, h in enumerate(HITS):
+        fly(rigs[k][1], h - 7, h, 1.5)
+
+    neon_m = K.light_mat('NeonHAT', K.CYAN, 0.0)
+    t = text('NeonHATTRICK', 'HAT TRICK', 0.17, neon_m, None, font='Saira-BlackItalic.ttf', bevel=0.0045, fill='NONE', bevel_res=3)
+    t.location = (-0.80, 0.012, 1.63)
+    t.rotation_euler = (math.radians(90), 0, 0)
+    K.key_socket(neon_m, K.emit_socket(neon_m),
+                 [(1, 0.0), (119, 0.0), (120, 3.0), (121, 0.2), (123, 4.0), (124, 0.4), (126, 5.0), (150, 5.0)], mode='CONSTANT')
+
+    # la cible ondule : trois vagues de profondeur qui partent du bull (les fléchettes suivent le bull)
+    PULSES = [86, 97, 108]
+
+    def depth(z, f):
+        ring, _ = zone_ring_num(z)
+        i = RING_ORDER.index(ring)
+        v = 0.0
+        for k, p in enumerate(PULSES):
+            dt = f - (p + 1.6 * i)
+            v += (0.030 - 0.005 * k) * math.exp(-(dt / 2.4) ** 2)
+        return v
+    bake_depth(zones, depth, N)
+
+    # lumière
+    wave_cols = [LED_CYAN, LED_MAGENTA, LED_GOLD]
+
+    def light(z, f):
+        best = [LED_CYAN, 0.0]
+
+        def take(c, v):
+            if v > best[1]:
+                best[0], best[1] = c, v
+        ring, num = zone_ring_num(z)
+        rz = zone_center(z).length
+        ang = zone_angle(z)
+        if f < HITS[0]:                                                     # la cible respire en attendant
+            take(LED_CYAN, 0.035 + 0.03 * math.sin(f * 0.35 + rz * 30))
+        for k, h in enumerate(HITS):
+            dt = f - h
+            if dt < 0:
+                continue
+            if z == 'DB':
+                take(LED_GOLD, 2.6 * math.exp(-dt / 5.0) + 0.5)
+            r = dt * 0.022                                                  # anneau de lumière qui s'éloigne du bull
+            take(wave_cols[k], 1.15 * math.exp(-((rz - r) / 0.018) ** 2) * math.exp(-dt / 16.0))
+        if 81 <= f < 118 and ang is not None:                              # spirale à trois bras
+            u = 3 * ang / 360 + rz / 0.06 - (f - 81) * 0.09
+            v = math.cos(2 * math.pi * u)
+            if v > 0.35:
+                take((LED_CYAN, LED_MAGENTA, LED_GOLD)[int(math.floor(u)) % 3], 1.15 * ((v - 0.35) / 0.65) ** 1.5)
+        for p in PULSES:                                                    # chaque vague de profondeur s'éclaire
+            dt = f - (p + 1.6 * RING_ORDER.index(ring))
+            take(LED_GOLD if ring in ('DB', 'SB') else LED_CYAN, 0.55 * math.exp(-(dt / 1.6) ** 2))
+        if f >= 118:                                                        # final : couronnes alternées
+            pal = {'D': LED_GOLD, 'T': LED_MAGENTA, 'SB': LED_CYAN, 'DB': LED_GOLD}
+            if ring in pal:
+                take(pal[ring], 0.9 + 0.25 * math.sin((f - 118) * 0.4 + (ang or 0) / 30))
+        return tuple(best[0]), best[1]
+    bake_lights({z: [o] for z, o in zones.items()}, light, N)
+
+    # caméras (coupes en 41, 81, 116)
+    B = to_world(root, Vector((0, 0, 0)))
+    cam1, t1 = camera((0.30, -0.80, 1.70), (B.x, B.y, B.z), lens=50, fstop=2.8)
+    key(cam1, 'location', [(1, (0.30, -0.80, 1.70)), (40, (0.22, -0.66, 1.72))], 'LINEAR')
+    cam1.data.dof.focus_object = None
+    cam1.data.dof.focus_distance = 0.80
+    cam1.data.clip_start = 0.01
+    orbit = []
+    for f in (41, 60, 80):
+        th = math.radians(-35 + (f - 41) * 1.9)
+        orbit.append((f, (B.x + 0.13 * math.cos(th), B.y - 0.11, B.z + 0.13 * math.sin(th))))
+    cam2, t2 = camera(orbit[0][1], (B.x, B.y - 0.03, B.z), lens=60, fstop=7)
+    key(cam2, 'location', orbit, 'BEZIER')
+    cam2.data.dof.focus_object = t2
+    cam2.data.clip_start = 0.004
+    cam3, t3 = camera((0.22, -1.00, 1.62), (B.x, B.y, B.z), lens=40, fstop=3.5)
+    key(cam3, 'location', [(81, (0.22, -1.00, 1.62)), (115, (0.31, -1.16, 1.60))], 'LINEAR')
+    cam3.data.dof.focus_object = root
+    cam3.data.clip_start = 0.01
+    cam4, t4 = camera((0.52, -0.98, 1.63), (-0.16, 0.0, 1.76), lens=36, fstop=2.8)
+    key(cam4, 'location', [(116, (0.52, -0.98, 1.63)), (150, (0.66, -1.20, 1.62))], 'BEZIER', 'EASE_OUT')
+    cam4.data.dof.focus_object = root
+    cam4.data.clip_start = 0.01
+    for f, c in ((1, cam1), (41, cam2), (81, cam3), (116, cam4)):
+        sc.timeline_markers.new(f'plan{f}', frame=f).camera = c
+    sc.camera = cam1
+    K.fade_io(sc, N, fade_in=3, fade_out=8)
+    return sc
+
+
+SCENES = {'cible_reel': scene_cible, 'demo_cible': scene_demo, 'demo_hattrick': scene_hattrick}

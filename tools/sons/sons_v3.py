@@ -261,6 +261,41 @@ def s_demo_cible(voice):
     return finish(m, voice, f(86), fade=4.62)
 
 
+def s_demo_hattrick(voice):
+    """HAT TRICK réaliste (hk_board.scene_hattrick) : fléchettes dans le bull en 14, 26, 38 (anneaux de lumière),
+    macro en orbite 41-80, la cible ondule en 86, 97, 108 + spirale, néon HAT TRICK 120-126."""
+    m = Bus(DUR + 0.3)
+    m.add(drone(f(41), f0=38.0, seed=11), 0.0, 0.3)
+    m.add(neon_buzz(f(14), seed=12) * 0.5, 0.0, 0.05)
+    for k, (h, root) in enumerate(((14, 60), (26, 64), (38, 67))):
+        d = f(h) - f(h - 7)
+        m.add(whoosh(d, seed=400 + k, f0=2200, f1=5200, width=0.3), f(h - 7), 0.38, pan=np.linspace(0.5, 0, int(d * SR)))
+        m.add(G.dart_thock(seed=410 + k, weight=1.3), f(h), 0.8)
+        t_ = tt(0.5)
+        sub = np.sin(2 * np.pi * np.cumsum(90 * np.exp(-t_ / 0.05) + 42) / SR) * np.exp(-t_ / 0.16)
+        m.add(norm(sub), f(h), 0.55)                                      # le bull : coup sourd
+        for i in range(6):                                                # les anneaux s'éloignent : notes qui montent
+            m.add(glock(note(root + 12 + (0, 4, 7, 12, 16, 19)[i]), 0.5), f(h) + 0.05 * i + 0.02, 0.10 + 0.012 * i,
+                  pan=(-1) ** i * 0.15 * i)
+    m.add(whoosh(0.3, seed=420, f0=5000, f1=900, width=0.35), f(40), 0.35)
+    m.add(crystal_pad(f(81) - f(41), [67, 71, 74, 79], seed=13), f(41), 0.13)
+    m.add(shimmer(1.0, seed=421), f(44), 0.08)
+    # la cible ondule : trois battements de haut-parleur + spirale
+    for k, p in enumerate((86, 97, 108)):
+        t_ = tt(0.6)
+        thump = np.sin(2 * np.pi * np.cumsum(70 * np.exp(-t_ / 0.08) + 38) / SR) * np.exp(-t_ / 0.22)
+        m.add(norm(thump), f(p), 0.7 - 0.08 * k)
+        m.add(whoosh(0.45, seed=430 + k, f0=600, f1=2600, width=0.5), f(p) - 0.05, 0.18)
+    for k, fr in enumerate(range(82, 116, 2)):
+        m.add(tick(seed=440 + k, f0=2400 + 200 * (k % 3)), f(fr), 0.11, pan=math.sin(k * 0.8) * 0.8)
+    m.add(riser(f(116) - f(100), seed=450), f(100), 0.3)
+    title_hit(m, f(116), 64, tier=2, money=False)
+    for fr in (120, 123, 126):
+        m.add(switch_clack(seed=460 + fr), f(fr), 0.12)
+    m.add(neon_buzz(1.0, seed=13) * np.exp(-tt(1.0) / 0.6), f(120), 0.12)
+    return finish(m, voice, f(48), fade=4.62)
+
+
 def dart_thock_big(seed=1):
     """Impact de fléchette géante : « tchac » de G.dart_thock grossi par un sub qui plonge."""
     t = tt(0.6)
@@ -843,7 +878,7 @@ def s_next(voice):
     return G.next_sound()
 
 
-SOUNDS = {'award_ton80': s_ton80, 'award_ton80_v4': s_ton80_v4, 'demo_cible': s_demo_cible, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
+SOUNDS = {'award_ton80': s_ton80, 'award_ton80_v4': s_ton80_v4, 'demo_cible': s_demo_cible, 'demo_hattrick': s_demo_hattrick, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
           'award_three_bed': s_three_bed, 'award_white_horse': s_white_horse, 'award_high_ton': s_high_ton,
           'award_low_ton': s_low_ton, 'award_shanghai': s_shanghai, 'award_jackpot': s_jackpot,
           'award_checkout': s_checkout, 'award_killer': s_killer, 'award_perfect': s_perfect, 'award_half': s_half,
@@ -864,7 +899,7 @@ def main():
     for name, make in SOUNDS.items():
         if only and name not in only:
             continue
-        vname = {'winner': 'win', 'next_player': None, 'award_ton80_v4': 'award_ton80', 'demo_cible': 'award_ton80'}.get(name, name)
+        vname = {'winner': 'win', 'next_player': None, 'award_ton80_v4': 'award_ton80', 'demo_cible': 'award_ton80', 'demo_hattrick': 'award_hat_trick'}.get(name, name)
         p = os.path.join(voices_dir, (vname or '') + '.wav')
         voice = G.announcer(p) if vname and os.path.exists(p) else None
         st = make(voice)

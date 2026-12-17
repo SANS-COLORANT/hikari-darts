@@ -19,6 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import hk_scenes  # noqa: E402
+import hk_board  # noqa: E402
+
+hk_scenes.SCENES.update(hk_board.SCENES)   # cible réaliste (scènes premium)
 
 IMAGES = 'images3'   # dossier des images du rendu (images/, images2/ = rendus précédents)
 

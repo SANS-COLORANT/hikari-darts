@@ -434,7 +434,8 @@ def wave_from(origin, radius, width=0.035, color=LED_CYAN, peak=2.2):
 
 
 # ---------------------------------------------------------------------- décor : bar lounge
-def lounge(board_loc):
+def lounge(board_loc, dim=1.0):
+    """dim < 1 : bar plus sombre, les LED de la cible ressortent (animation)."""
     # mur en lattes de noyer sur feutre noir
     felt = mat('Feutre', (0.004, 0.004, 0.005), rough=0.9)
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0.06, 1.5), rotation=(math.radians(90), 0, 0))
@@ -468,12 +469,12 @@ def lounge(board_loc):
     c.name = 'Corniche'
     c.scale = (5.5, 0.012, 0.012)
     c.data.materials.append(cove)
-    lc = area('LumiereCorniche', (0, -0.08, 2.58), (0, 0, 0), 420, WARM, size=5.0, shape='RECTANGLE')
+    lc = area('LumiereCorniche', (0, -0.08, 2.58), (0, 0, 0), 420 * dim, WARM, size=5.0, shape='RECTANGLE')
     lc.data.size_y = 0.06
     lc.rotation_euler = (math.radians(12), 0, 0)                # vers le bas, un peu vers le mur : rasant
     # spot de cible (comme dans les bars)
     tgt = empty('ViseeSpot', (board_loc[0], board_loc[1], board_loc[2] + 0.02))
-    spot('SpotCible', (0.05, -1.15, 2.75), tgt, 140, (1.0, 0.90, 0.80), angle=34, blend=0.55, radius=0.04)
+    spot('SpotCible', (0.05, -1.15, 2.75), tgt, 140 * dim, (1.0, 0.90, 0.80), angle=34, blend=0.55, radius=0.04)
     K.point('Reflets', (-0.45, -0.55, 2.15), 9, (0.85, 0.92, 1.0), radius=0.08)   # reflets sur les fûts et ailettes
     # néon HIKARI (original) et appliques, flous au fond
     neon = K.light_mat('Neon', K.MAGENTA, 14.0)
@@ -483,7 +484,7 @@ def lounge(board_loc):
     neon2 = K.light_mat('NeonLigne', K.CYAN, 10.0)
     bpy.ops.mesh.primitive_cylinder_add(radius=0.005, depth=0.66, location=(-0.76, 0.012, 1.90), rotation=(0, math.radians(90), 0))
     active().data.materials.append(neon2)
-    sconce = K.light_mat('Applique', WARM, 9.0)
+    sconce = K.light_mat('Applique', WARM, 9.0 * dim * dim)
     for x, z in ((-2.0, 1.75), (1.35, 1.75)):
         bpy.ops.mesh.primitive_cylinder_add(radius=0.016, depth=0.36, location=(x, 0.01, z))
         active().data.materials.append(sconce)
@@ -547,4 +548,254 @@ def scene_cible(quality):
     return sc
 
 
-SCENES = {'cible_reel': scene_cible}
+# ---------------------------------------------------------------------- animation démo : TON 80 « réaliste premium »
+def zone_ring_num(z):
+    if z in ('DB', 'SB'):
+        return z, None
+    ring = z[:2] if z[:2] in ('SI', 'SO') else z[:1]
+    return ring, int(z[len(ring):])
+
+
+def zone_angle(z):
+    ring, num = zone_ring_num(z)
+    return None if num is None else (90 - 18 * ORDER.index(num)) % 360
+
+
+LIFT = {'DB': 0.060, 'SB': 0.050, 'SI': 0.070, 'T': 0.100, 'SO': 0.085, 'D': 0.120}
+
+
+def led_pcb(root, zones):
+    """Circuit des LED derrière les segments (vue éclatée) : une à trois LED par zone, même allumage que la zone."""
+    pcb_m = mat('Circuit', (0.008, 0.028, 0.016), rough=0.45, coat=0.3)
+    lathe('Circuit', [(0.0, -0.0050), (0.2003, -0.0050), (0.2003, -0.0043), (0.0, -0.0043)], pcb_m, root, segs=96)
+    chip_m = bpy.data.materials.new('LED')
+    chip_m.use_nodes = True
+    nt = chip_m.node_tree
+    b = _bsdf(chip_m)
+    b.inputs['Base Color'].default_value = (0.8, 0.8, 0.78, 1)
+    b.inputs['Roughness'].default_value = 0.3
+    led = _attr(nt, 'led', -600, 300)
+    glow = _attr(nt, 'glow', -600, 500)
+    k = _n(nt, 'ShaderNodeMath', -400, 500, operation='MULTIPLY')
+    k.inputs[1].default_value = 7.0
+    nt.links.new(glow.outputs['Fac'], k.inputs[0])
+    em = _n(nt, 'ShaderNodeVectorMath', -200, 400, operation='SCALE')
+    nt.links.new(led.outputs['Color'], em.inputs[0])
+    nt.links.new(k.outputs[0], em.inputs['Scale'])
+    nt.links.new(em.outputs['Vector'], b.inputs['Emission Color'])
+    b.inputs['Emission Strength'].default_value = 1.0
+    chips = {z: [] for z in zones}
+    for z in zones:
+        ring, num = zone_ring_num(z)
+        if num is None:
+            pts = [Vector((0, 0, 0))] if z == 'DB' else [Vector((0.016 * math.cos(math.radians(a)), 0.016 * math.sin(math.radians(a)), 0))
+                                                         for a in range(0, 360, 60)]
+        else:
+            n = 3 if ring == 'SI' else 2 if ring == 'SO' else 1
+            pts = [board_point(ring, num, (j + 0.5) / n) for j in range(n)]
+        for j, p in enumerate(pts):
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(p.x, p.y, -0.0036))
+            c = active()
+            c.name = f'LED_{z}_{j}'
+            c.scale = (0.005, 0.005, 0.0014)
+            c.parent = root
+            c.location = (p.x, p.y, -0.0036)
+            c.data.materials.append(chip_m)
+            c['led'], c['glow'] = LED_CYAN, 0.0
+            chips[z].append(c)
+    return chips
+
+
+def dart_rig(name, mats, root, seg, ring, num, frac, side, tilt, yaw, roll, depth=0.006):
+    """Repère « pose » à la position finale (axe Z = sortie de la cible), fléchette enfant qui se déplace sur cet axe.
+    La pose suit le segment : la fléchette bouge avec lui (enfoncement, vue éclatée)."""
+    p = to_world(root, board_point(ring, num, frac, side))
+    out = Vector((math.sin(math.radians(yaw)), -1.0, math.sin(math.radians(tilt)))).normalized()
+    pose = empty(name + '_pose', tuple(p - out * depth))
+    pose.rotation_euler = (out.to_track_quat('Z', 'Y') @ Quaternion((0, 0, 1), math.radians(roll))).to_euler()
+    d = build_dart(name, mats)
+    d.parent = pose
+    bpy.context.view_layer.update()
+    mw = pose.matrix_world.copy()
+    pose.parent = seg
+    pose.matrix_parent_inverse = seg.matrix_world.inverted()
+    pose.matrix_world = mw
+    return pose, d
+
+
+def fly(d, f0, f1, dist, spin=540.0, frames=150):
+    """Vol de la fléchette le long de son axe (arrivée en f1), rotation des ailettes, puis vibration à l'impact."""
+    for f in range(1, frames + 1):
+        if f < f0:
+            loc, rz, rx, ry = (0, 0, 6.0), 0.0, 0.0, 0.0                     # hors champ (loin derrière la caméra)
+        elif f <= f1:
+            t = (f - f0) / max(1, f1 - f0)
+            r = dist * (1 - t)
+            loc = (0, 0.12 * r * r, r)
+            rz, rx, ry = math.radians(spin * (1 - t)), 0.0, 0.0
+        else:
+            t = f - f1
+            amp = math.radians(4.5) * math.exp(-t / 5.0)
+            loc, rz = (0, 0, 0), 0.0
+            rx, ry = amp * math.sin(2 * math.pi * t / 4.2), 0.6 * amp * math.cos(2 * math.pi * t / 4.2)
+        d.location = loc
+        d.rotation_euler = (rx, ry, rz)
+        d.keyframe_insert('location', frame=f)
+        d.keyframe_insert('rotation_euler', frame=f)
+    K.interp(d, 'LINEAR')
+    # saut instantané (pas de traînée de flou) entre « hors champ » et le début du vol
+    ad = d.animation_data
+    for fc in K.fcurves(ad.action):
+        for kp in fc.keyframe_points:
+            if kp.co[0] == f0 - 1:
+                kp.interpolation = 'CONSTANT'
+
+
+def scene_demo(quality):
+    """TON 80 réaliste (5 s) : 1 ralenti macro, 2 deux fléchettes + ondes de lumière, 3 vue éclatée des LED,
+    4 recul dans le bar, néon TON 80."""
+    N = 150
+    sc = K.reset(N, quality, world=(0.002, 0.002, 0.003), world_strength=1.0)
+    sc.cycles.volume_step_rate = 4.0
+    root, zones = build_board()
+    lounge(tuple(root.location), dim=0.55)
+    chips = led_pcb(root, zones)
+    mats = {}
+    seg = zones['T20']
+    HITS = [18, 46, 58]
+    rigs = [dart_rig('Flechette0', mats, root, seg, 'T', 20, 0.55, -0.45, 10, -3, 10),
+            dart_rig('Flechette1', mats, root, seg, 'T', 20, 0.45, 0.05, 8, 1, 40),
+            dart_rig('Flechette2', mats, root, seg, 'T', 20, 0.60, 0.50, 11, 4, 75)]
+    fly(rigs[0][1], 3, HITS[0], 0.30, spin=200)            # ralenti
+    fly(rigs[1][1], 40, HITS[1], 1.4)
+    fly(rigs[2][1], 52, HITS[2], 1.4)
+
+    # néon TON 80 qui s'allume en grésillant (plan 4)
+    neon_m = K.light_mat('NeonTON80', (1.0, 0.55, 0.10), 0.0)
+    t = text('NeonTON80', 'TON 80', 0.26, neon_m, None, font='Saira-BlackItalic.ttf', bevel=0.005, fill='NONE', bevel_res=3)
+    t.location = (-0.78, 0.012, 1.62)
+    t.rotation_euler = (math.radians(90), 0, 0)
+    sock = K.emit_socket(neon_m)
+    pts = [(1, 0.0), (117, 0.0), (118, 3.5), (119, 0.3), (121, 4.5), (122, 0.6), (124, 5.5), (150, 5.5)]
+    K.key_socket(neon_m, sock, pts, mode='CONSTANT')
+
+    # mouvements des segments : enfoncement à chaque impact, vue éclatée (montée 76-88, retour sec 100-104)
+    rnd = random.Random(4)
+    stag = {z: rnd.uniform(0, 3.0) for z in zones}
+
+    def zpos(z, f):
+        ring, _ = zone_ring_num(z)
+        v = 0.0
+        if z == 'T20':
+            for h in HITS:
+                dt = f - h
+                if 0 <= dt <= 6:
+                    v += -0.0018 * math.exp(-dt / 1.6) * math.cos(dt * 1.3)
+        s0 = 76 + stag[z]
+        if s0 <= f < 100:
+            u = min(1.0, (f - s0) / 12.0)
+            v += LIFT[ring] * (1 - (1 - u) ** 3)
+        elif 100 <= f < 104:
+            u = (f - 100) / 4.0
+            v += LIFT[ring] * (1 - u * u)
+        return v
+
+    for z, o in zones.items():
+        last = None
+        for f in range(1, N + 1):
+            v = zpos(z, f)
+            if last is None or abs(v - last) > 1e-7 or f in (1, N):
+                o.location = (0, 0, v)
+                o.keyframe_insert('location', index=2, frame=f)
+            last = v
+        K.interp(o, 'LINEAR', 'location')
+
+    # lumière : impacts et ondes, balayage en vue éclatée, flash de fermeture, final
+    t20c = board_point('T', 20)
+    wave_cols = [LED_CYAN, LED_MAGENTA, LED_GOLD]
+
+    def light(z, f):
+        best = (LED_CYAN, 0.0)
+
+        def take(c, v):
+            nonlocal best
+            if v > best[1]:
+                best = (c, v)
+        d = (zone_center(z) - t20c).length
+        ang = zone_angle(z)
+        for k, h in enumerate(HITS):
+            dt = f - h
+            if dt < 0:
+                continue
+            if z == 'T20':
+                take(LED_GOLD, 2.2 * math.exp(-dt / 6.0) + (0.75 if k == 2 else 0.35))
+            r = dt * 0.016
+            if r < 0.5:
+                take(wave_cols[k], 1.1 * math.exp(-((d - r) / 0.018) ** 2) * math.exp(-dt / 24.0))
+        if 74 <= f < 104 and ang is not None:                         # balayage en vue éclatée
+            sweep = (90 - (f - 74) * 26) % 360
+            da = min(abs(ang - sweep), 360 - abs(ang - sweep))
+            take(LED_CYAN if (f // 8) % 2 == 0 else LED_MAGENTA, 1.5 * math.exp(-(da / 28.0) ** 2))
+        if z in ('DB', 'SB') and 74 <= f < 104:
+            take(LED_MAGENTA, 0.9 + 0.5 * math.sin(f * 0.6))
+        if 104 <= f <= 112:                                            # « clac » : flash de fermeture
+            take(LED_GOLD, 2.4 * math.exp(-(f - 104) / 2.5))
+        if f > 112 and ang is not None:                                # final : couronnes qui tournent
+            rot = (f - 112) * 9
+            k3 = int(((ang + rot) % 360) // 120)
+            ring, _ = zone_ring_num(z)
+            if ring in ('T', 'D'):
+                take((LED_CYAN, LED_MAGENTA, LED_GOLD)[k3], 0.9)
+        if z == 'T20' and f > 112:
+            take(LED_GOLD, 1.3)
+        return best
+
+    for z, o in zones.items():
+        targets = [o] + chips[z]
+        prev = None
+        for f in range(1, N + 1):
+            c, v = light(z, f)
+            cur = (tuple(round(x, 3) for x in c), round(v, 3))
+            if cur != prev or f == N:
+                for ob in targets:
+                    ob['led'], ob['glow'] = c, v
+                    ob.keyframe_insert('["glow"]', frame=f)
+                    ob.keyframe_insert('["led"]', frame=f)
+            prev = cur
+
+    # caméras (coupes en 37, 73, 111)
+    tip = to_world(root, board_point('T', 20, 0.55, -0.45))
+    C = Vector(root.location)
+    cam1, t1 = camera((tip.x + 0.080, tip.y - 0.058, tip.z + 0.016), (tip.x - 0.005, tip.y - 0.012, tip.z + 0.006), lens=85, fstop=7)
+    key(cam1, 'location', [(1, (tip.x + 0.080, tip.y - 0.058, tip.z + 0.016)), (36, (tip.x + 0.068, tip.y - 0.050, tip.z + 0.020))], 'LINEAR')
+    cam1.data.dof.focus_object = None
+    cam1.data.dof.focus_distance = 0.098
+    cam1.data.clip_start = 0.004
+    focus = to_world(root, t20c)
+    cam2, t2 = camera((0.34, -0.62, 1.86), (focus.x - 0.02, focus.y, focus.z - 0.03), lens=50, fstop=2.8)
+    key(cam2, 'location', [(37, (0.34, -0.62, 1.86)), (72, (0.27, -0.50, 1.86))], 'LINEAR')
+    cam2.data.dof.focus_object = None
+    cam2.data.dof.focus_distance = 0.66
+    cam2.data.clip_start = 0.01
+    pts3 = []
+    for f in (73, 92, 110):
+        a = math.radians(48 - (f - 73) * 0.8)
+        pts3.append((f, (C.x + 0.78 * math.sin(a), C.y - 0.78 * math.cos(a), 1.56 + (f - 73) * 0.002)))
+    cam3, t3 = camera(pts3[0][1], (C.x - 0.02, C.y, C.z + 0.02), lens=35, fstop=4)
+    key(cam3, 'location', pts3, 'BEZIER')
+    cam3.data.dof.focus_object = None
+    cam3.data.dof.focus_distance = 0.78
+    cam3.data.clip_start = 0.01
+    cam4, t4 = camera((0.20, -0.48, 1.78), (C.x, C.y, C.z + 0.05), lens=32, fstop=2.8)
+    key(cam4, 'location', [(111, (0.20, -0.48, 1.78)), (150, (0.62, -1.22, 1.64))], 'BEZIER', 'EASE_OUT')
+    key(t4, 'location', [(111, (C.x, C.y, C.z + 0.05)), (150, (-0.24, 0.0, 1.78))], 'BEZIER', 'EASE_OUT')
+    cam4.data.dof.focus_object = root
+    cam4.data.clip_start = 0.01
+    for f, c in ((1, cam1), (37, cam2), (73, cam3), (111, cam4)):
+        sc.timeline_markers.new(f'plan{f}', frame=f).camera = c
+    sc.camera = cam1
+    K.fade_io(sc, N, fade_in=3, fade_out=8)
+    return sc
+
+
+SCENES = {'cible_reel': scene_cible, 'demo_cible': scene_demo}

@@ -140,6 +140,10 @@ def main(argv):
         elif args[i] == '--quality':
             quality = args[i + 1]
             i += 1
+        elif args[i] == '--pause':          # repos entre deux images (s) ; 3 par défaut
+            global PAUSE
+            PAUSE = float(args[i + 1])
+            i += 1
         i += 1
     todo = only or list(hk_scenes.SCENES)
     for name in todo:

@@ -9,6 +9,8 @@ scène (mêmes numéros d'image que tools/blender/hk_scenes.py ; image 1 = 0 s, 
 import os
 import sys
 
+import math
+
 import numpy as np
 from scipy import signal
 
@@ -215,6 +217,48 @@ def s_ton80_v4(voice):
         m.add(boom(seed=30 + n, size=0.75, dist=0.6), f(fr), 0.3, pan=(-0.6, 0.6, -0.2, 0.4)[n])
         m.add2(crackle(1.3, rate=130, seed=90 + n), f(fr) + 0.2, 0.11)
     return finish(m, voice, f(85), fade=4.6)
+
+
+def s_demo_cible(voice):
+    """Cible réaliste (hk_board.scene_demo) : ralenti macro (impact 18), fléchettes 46 et 58 + ondes de lumière,
+    vue éclatée 76-100 (moteurs, balayage des LED), fermeture « clac » 102, recul + néon TON 80 118-124."""
+    m = Bus(DUR + 0.3)
+    # 1. ralenti : grave, la fléchette approche au ralenti
+    m.add(drone(f(37), f0=36.0, seed=7), 0.0, 0.38)
+    m.add(filt(whoosh(f(18) - f(3), seed=301, f0=700, f1=160, width=0.7), 'lowpass', 1200), f(3), 0.42,
+          pan=np.linspace(-0.7, 0.1, int((f(18) - f(3)) * SR)))
+    m.add(dart_thock_big(seed=61), f(18), 0.85)
+    m.add(clunk(seed=62), f(18) + 0.01, 0.25)                     # le segment s'enfonce et revient
+    m.add(magic_chime(64, seed=1), f(18) + 0.03, 0.16, pan=0.2)
+    # 2. coupe, deux fléchettes, ondes de lumière
+    m.add(whoosh(0.28, seed=302, f0=6000, f1=900, width=0.35), f(36), 0.4)
+    for k, (f0_, fh, root) in enumerate(((40, 46, 67), (52, 58, 71))):
+        d = f(fh) - f(f0_)
+        m.add(whoosh(d, seed=310 + k, f0=2500, f1=5500, width=0.3), f(f0_), 0.35, pan=np.linspace(0.6, 0, int(d * SR)))
+        m.add(G.dart_thock(seed=70 + k, weight=1.2), f(fh), 0.75)
+        m.add(tick(seed=72 + k, f0=1500), f(fh), 0.3)
+        m.add(glock(note(root + 12), 0.8), f(fh) + 0.02, 0.18)
+        m.add(whoosh(0.7, seed=320 + k, f0=1500, f1=7000, width=0.25), f(fh) + 0.04, 0.14,
+              pan=np.linspace(0, 0.8 * (1 - 2 * k), int(0.7 * SR)))   # l'onde de lumière balaie la cible
+    m.add(riser(f(76) - f(60), seed=73), f(60), 0.4)
+    # 3. vue éclatée : moteurs, balayage des LED, grésillement électronique
+    d = f(90) - f(75)
+    m.add(engine(np.linspace(45, 130, int(d * SR)), seed=14) * np.linspace(0.3, 1, int(d * SR)), f(75), 0.32)
+    m.add(neon_buzz(f(100) - f(76), seed=8) * 0.6, f(76), 0.15)
+    for k, fr in enumerate(range(74, 100, 3)):
+        m.add(tick(seed=80 + k, f0=2600 + 120 * (k % 4)), f(fr), 0.18, pan=math.sin(k * 0.9) * 0.7)
+    m.add(G.power_up(f(102) - f(96)) * 0.8, f(96), 0.18)
+    # fermeture : « clac » des segments + éclair doré
+    m.add(clunk(seed=90), f(102), 0.55)
+    m.add(switch_clack(seed=91), f(102), 0.45)
+    m.add(impact(seed=92, weight=0.9), f(103), 0.5)
+    m.add(shimmer(0.8, seed=93), f(104), 0.16)
+    # 4. recul dans le bar : titre, foule, néon qui grésille en s'allumant
+    title_hit(m, f(105), 60, tier=2, money=False)
+    for fr in (118, 121, 124):
+        m.add(switch_clack(seed=95 + fr), f(fr), 0.12)
+    m.add(neon_buzz(1.0, seed=9) * np.exp(-tt(1.0) / 0.6), f(118), 0.12)
+    return finish(m, voice, f(86), fade=4.62)
 
 
 def dart_thock_big(seed=1):
@@ -799,7 +843,7 @@ def s_next(voice):
     return G.next_sound()
 
 
-SOUNDS = {'award_ton80': s_ton80, 'award_ton80_v4': s_ton80_v4, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
+SOUNDS = {'award_ton80': s_ton80, 'award_ton80_v4': s_ton80_v4, 'demo_cible': s_demo_cible, 'award_hat_trick': s_hat_trick, 'award_three_black': s_three_black,
           'award_three_bed': s_three_bed, 'award_white_horse': s_white_horse, 'award_high_ton': s_high_ton,
           'award_low_ton': s_low_ton, 'award_shanghai': s_shanghai, 'award_jackpot': s_jackpot,
           'award_checkout': s_checkout, 'award_killer': s_killer, 'award_perfect': s_perfect, 'award_half': s_half,
@@ -820,7 +864,7 @@ def main():
     for name, make in SOUNDS.items():
         if only and name not in only:
             continue
-        vname = {'winner': 'win', 'next_player': None, 'award_ton80_v4': 'award_ton80'}.get(name, name)
+        vname = {'winner': 'win', 'next_player': None, 'award_ton80_v4': 'award_ton80', 'demo_cible': 'award_ton80'}.get(name, name)
         p = os.path.join(voices_dir, (vname or '') + '.wav')
         voice = G.announcer(p) if vname and os.path.exists(p) else None
         st = make(voice)

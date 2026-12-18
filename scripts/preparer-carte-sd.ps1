@@ -6,6 +6,79 @@ param([string]$Drive = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 
+# Empreinte SHA-512 « crypt » ($6$...) du mot de passe, comme Raspberry Pi Imager (algorithme de glibc)
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
+public static class HikariCrypt {
+    const string Alph = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    static byte[] Hash(List<byte> data) {
+        using (SHA512 s = SHA512.Create()) { return s.ComputeHash(data.ToArray()); }
+    }
+    static byte[] Repeat(byte[] src, int len) {
+        byte[] r = new byte[len];
+        for (int i = 0; i < len; i++) r[i] = src[i % src.Length];
+        return r;
+    }
+    static void B64(StringBuilder o, int b2, int b1, int b0, int k) {
+        int w = (b2 << 16) | (b1 << 8) | b0;
+        for (int i = 0; i < k; i++) { o.Append(Alph[w & 63]); w >>= 6; }
+    }
+    public static string Salt() {
+        byte[] b = new byte[16];
+        using (RNGCryptoServiceProvider r = new RNGCryptoServiceProvider()) { r.GetBytes(b); }
+        StringBuilder o = new StringBuilder();
+        foreach (byte x in b) o.Append(Alph[x & 63]);
+        return o.ToString();
+    }
+    public static string Sha512Crypt(string password, string salt) {
+        byte[] pw = Encoding.UTF8.GetBytes(password);
+        byte[] sl = Encoding.ASCII.GetBytes(salt.Length > 16 ? salt.Substring(0, 16) : salt);
+        List<byte> t = new List<byte>(); t.AddRange(pw); t.AddRange(sl); t.AddRange(pw);
+        byte[] B = Hash(t);
+        List<byte> a = new List<byte>(); a.AddRange(pw); a.AddRange(sl);
+        int n = pw.Length;
+        while (n > 64) { a.AddRange(B); n -= 64; }
+        for (int k = 0; k < n; k++) a.Add(B[k]);
+        for (int i = pw.Length; i > 0; i >>= 1) a.AddRange((i & 1) != 0 ? B : pw);
+        byte[] A = Hash(a);
+        List<byte> dp = new List<byte>();
+        for (int i = 0; i < pw.Length; i++) dp.AddRange(pw);
+        byte[] P = Repeat(Hash(dp), pw.Length);
+        List<byte> ds = new List<byte>();
+        for (int i = 0; i < 16 + A[0]; i++) ds.AddRange(sl);
+        byte[] S = Repeat(Hash(ds), sl.Length);
+        byte[] C = A;
+        using (SHA512 s = SHA512.Create()) {
+            for (int r = 0; r < 5000; r++) {
+                List<byte> c = new List<byte>();
+                c.AddRange((r & 1) != 0 ? P : C);
+                if (r % 3 != 0) c.AddRange(S);
+                if (r % 7 != 0) c.AddRange(P);
+                c.AddRange((r & 1) != 0 ? C : P);
+                C = s.ComputeHash(c.ToArray());
+            }
+        }
+        StringBuilder o = new StringBuilder("$6$");
+        o.Append(Encoding.ASCII.GetString(sl)); o.Append('$');
+        int[] T = { 0,21,42, 22,43,1, 44,2,23, 3,24,45, 25,46,4, 47,5,26, 6,27,48, 28,49,7, 50,8,29, 9,30,51, 31,52,10,
+                    53,11,32, 12,33,54, 34,55,13, 56,14,35, 15,36,57, 37,58,16, 59,17,38, 18,39,60, 40,61,19, 62,20,41 };
+        for (int i = 0; i < T.Length; i += 3) B64(o, C[T[i]], C[T[i + 1]], C[T[i + 2]], 4);
+        B64(o, 0, 0, C[63], 2);
+        return o.ToString();
+    }
+}
+'@
+
+function Read-Plain([string]$prompt) {
+    $sec = Read-Host $prompt -AsSecureString
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+
 Write-Host ''
 Write-Host '  HIKARI DARTS - preparation de la carte SD' -ForegroundColor Cyan
 Write-Host ''
@@ -53,8 +126,92 @@ if (-not $hasUser -or -not $hasWifi) {
     if (-not $hasUser) { Write-Host '  Aucun utilisateur sur la carte : la personnalisation de Raspberry Pi Imager n''a pas ete appliquee.' -ForegroundColor Yellow }
     if (-not $hasWifi) { Write-Host '  Aucun Wi-Fi sur la carte : la personnalisation de Raspberry Pi Imager n''a pas ete appliquee.' -ForegroundColor Yellow }
     Write-Host '  Sans clavier, le Raspberry resterait bloque sur "Welcome to the Raspberry Pi Desktop".' -ForegroundColor Yellow
-    Write-Host '  Refaites la carte dans Imager en remplissant nom d''utilisateur, mot de passe et Wi-Fi, puis relancez.' -ForegroundColor Yellow
-    exit 1
+    Write-Host ''
+    Write-Host '  Je peux les ecrire sur la carte maintenant, a la place d''Imager.'
+    $rep = Read-Host '  Les saisir maintenant ? (O/N)'
+    if ($rep -notmatch '^\s*[oOyY]') {
+        Write-Host '  Refaites la carte dans Imager en remplissant nom d''utilisateur, mot de passe et Wi-Fi, puis relancez.' -ForegroundColor Yellow
+        exit 1
+    }
+    Write-Host ''
+    Write-Host '  (les mots de passe ne s''affichent pas pendant la saisie)'
+    Write-Host ''
+    if (-not $hasUser) {
+        $user = ''
+        while ($user -notmatch '^[a-z][a-z0-9_-]{0,30}$' -or $user -in @('root', 'pi-first-boot', 'rpi-first-boot-wizard')) {
+            $user = (Read-Host '  Nom d''utilisateur (minuscules, sans espace, ex. hikari)').Trim().ToLower()
+        }
+        $pw = ''
+        while ($true) {
+            $pw = Read-Plain '  Mot de passe du Raspberry'
+            if ($pw.Length -lt 4) { Write-Host '  Au moins 4 caracteres.' -ForegroundColor Yellow; continue }
+            $pw2 = Read-Plain '  Le meme, une deuxieme fois'
+            if ($pw -ceq $pw2) { break }
+            Write-Host '  Les deux saisies sont differentes, on recommence.' -ForegroundColor Yellow
+        }
+        $hostName = (Read-Host '  Nom du Raspberry sur le reseau [hikari]').Trim().ToLower()
+        if ($hostName -notmatch '^[a-z0-9][a-z0-9-]{0,30}$') { $hostName = 'hikari' }
+        # le mot de passe n'est jamais ecrit en clair sur la carte : seulement son empreinte SHA-512 (format $6$)
+        $hash = [HikariCrypt]::Sha512Crypt($pw, [HikariCrypt]::Salt())
+        $pw = $null; $pw2 = $null
+        $ud_new = @(
+            '#cloud-config',
+            '# Ecrit par HIKARI DARTS (preparer-carte-sd), comme la personnalisation de Raspberry Pi Imager.',
+            "hostname: $hostName",
+            'manage_etc_hosts: true',
+            'timezone: Europe/Paris',
+            'keyboard:',
+            '  model: pc105',
+            '  layout: "fr"',
+            'users:',
+            "- name: $user",
+            '  groups: users,adm,dialout,audio,netdev,video,plugdev,cdrom,games,input,gpio,spi,i2c,render,sudo',
+            '  shell: /bin/bash',
+            '  lock_passwd: false',
+            "  passwd: $hash",
+            'ssh_pwauth: true',
+            'runcmd:',
+            '  - [systemctl, enable, --now, ssh]'
+        ) -join "`n"
+        if (Test-Path -LiteralPath $ud) { Copy-Item -LiteralPath $ud -Destination (Join-Path $boot 'user-data.origine') -Force }
+        [System.IO.File]::WriteAllText($ud, $ud_new + "`n", (New-Object System.Text.UTF8Encoding $false))
+        [System.IO.File]::WriteAllText((Join-Path $boot 'ssh'), '')
+        Write-Host "  Utilisateur $user ecrit sur la carte (Raspberry : $hostName, SSH actif)."
+    }
+    if (-not $hasWifi) {
+        Write-Host ''
+        Write-Host '  Wi-Fi : le partage de connexion de l''iPhone ("Maximiser la compatibilite" active),'
+        Write-Host '  ou la box. Ecrivez le nom exactement (majuscules, espaces). Nom de l''iPhone :'
+        Write-Host '  Reglages > General > Informations > Nom.'
+        $ssid = ''
+        while ($ssid.Length -eq 0 -or $ssid.Length -gt 32) { $ssid = Read-Host '  Nom du Wi-Fi' }
+        $wpw = ''
+        while ($wpw.Length -lt 8 -or $wpw.Length -gt 63) {
+            $wpw = Read-Plain '  Mot de passe du Wi-Fi (8 caracteres minimum)'
+        }
+        # YAML entre apostrophes : une apostrophe s'ecrit en double.
+        $q = { param($v) "'" + $v.Replace("'", "''") + "'" }
+        # L'iPhone nomme son partage « iPhone d’Untel » avec une apostrophe typographique, difficile a taper :
+        # on ecrit les deux variantes (apostrophe droite et typographique), le Raspberry prend celle qui existe.
+        $typo = [string][char]0x2019
+        $names = New-Object System.Collections.Generic.List[string]
+        foreach ($v in @($ssid, $ssid.Replace("'", $typo), $ssid.Replace($typo, "'"))) { if (-not $names.Contains($v)) { $names.Add($v) } }
+        $lines = New-Object System.Collections.Generic.List[string]
+        foreach ($l in @('# Ecrit par HIKARI DARTS (preparer-carte-sd), comme la personnalisation de Raspberry Pi Imager.',
+                         'network:', '  version: 2', '  wifis:', '    renderer: NetworkManager', '    wlan0:',
+                         '      dhcp4: true', '      regulatory-domain: "FR"', '      access-points:')) { $lines.Add($l) }
+        foreach ($v in $names) {
+            $lines.Add("        $(& $q $v):")
+            $lines.Add("          password: $(& $q $wpw)")
+        }
+        $lines.Add('      optional: true')
+        $nc_new = $lines -join "`n"
+        $wpw = $null
+        if (Test-Path -LiteralPath $nc) { Copy-Item -LiteralPath $nc -Destination (Join-Path $boot 'network-config.origine') -Force }
+        [System.IO.File]::WriteAllText($nc, $nc_new + "`n", (New-Object System.Text.UTF8Encoding $false))
+        Write-Host "  Wi-Fi ""$ssid"" ecrit sur la carte."
+    }
+    Write-Host ''
 }
 Write-Host '  Utilisateur et Wi-Fi trouves sur la carte.'
 

@@ -121,6 +121,10 @@ Le logiciel limite le courant à la valeur de `max_current_ma` (réglable à l'�
    (ou `preparer-carte-sd.bat E:` si la carte est le lecteur E:). Il copie le logiciel sur la carte et
    ajoute une ligne dans `user-data` pour lancer l'installation au premier démarrage
    (copie de l'original : `user-data.avant-hikari`).
+   Si la personnalisation d'Imager n'a pas été appliquée (pas d'utilisateur ni de Wi-Fi sur la carte),
+   il propose de les saisir dans sa fenêtre : nom d'utilisateur, mot de passe (écrit seulement sous forme
+   d'empreinte SHA-512), nom et mot de passe du Wi-Fi. Pour le partage de l'iPhone, l'apostrophe droite
+   suffit : les deux variantes du nom (`'` et `’`) sont écrites.
 4. Éjectez la carte, mettez-la dans le Raspberry, allumez le partage de connexion de l'iPhone, puis le Pi.
    Comptez 15 à 20 minutes : il installe tout (il lui faut internet), redémarre et ouvre la borne.
    Le journal `hikari-install.log` est écrit sur la carte ; s'il n'y avait pas internet, il réessaie au

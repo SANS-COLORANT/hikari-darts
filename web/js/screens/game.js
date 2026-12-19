@@ -3,7 +3,7 @@ import { useRef } from 'preact/hooks';
 import { action, hit, store } from '../net.js';
 import { Board, zoneToSegment } from '../board.js';
 import { TopBar, RoundBox, DartSlots, PlayerCards, Rows, nextPlayer, Hearts } from './common.js';
-import { usePrefs, display, hasWebGL } from '../prefs.js';
+import { usePrefs, use3d } from '../prefs.js';
 import { Game3D } from './game3d.js';
 
 function canClickBoard() {
@@ -188,11 +188,11 @@ function BoardGame({ game }) {
 }
 
 // ------------------------------------------------------------------ superpositions de partie
-function TurnOver({ game, auto }) {
+function TurnOver({ game, auto, slim }) {
   if (game.phase !== 'turn_over') return null;
   const nxt = nextPlayer(game);
   const bust = game.message === 'BUST';
-  return html`<div class=${cls('turnover', 'panel', bust && 'bust')} style=${`--c:${nxt ? nxt.color : '#39e6ff'}`}
+  return html`<div class=${cls('turnover', 'panel', bust && 'bust', slim && 'slim')} style=${`--c:${nxt ? nxt.color : '#39e6ff'}`}
       onClick=${() => action('next')}>
     <div>
       <h2>${bust ? 'BUST' : game.message === 'HALF-IT' ? 'HALF-IT' : 'RETIREZ VOS FLÉCHETTES'}</h2>
@@ -219,10 +219,10 @@ export function Game() {
   const prefs = usePrefs();
   const color = game.players[game.current].color;
   // tablette écran unique : la cible 3D (jeux à points ; le cricket et les jeux sur la cible gardent leur tableau)
-  if (display.solo && prefs.cible === '3d' && hasWebGL() && (game.layout === 'x01' || game.layout === 'score')) {
+  if (prefs.cible === '3d' && use3d(game)) {
     return html`<div style=${`--pc:${color}`} class="gamewrap g3dwrap">
       <${Game3D} game=${game} />
-      ${game.phase !== 'over' && html`<${TurnOver} game=${game} auto=${st.auto_next} />`}
+      ${game.phase !== 'over' && html`<${TurnOver} game=${game} auto=${st.auto_next} slim />`}
       <${Pause} st=${st} />
     </div>`;
   }

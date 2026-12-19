@@ -1,5 +1,6 @@
 // Effets à l'écran : fléchette, awards, changement de joueur, fin de partie, particules.
 import { html, cls, FAM_LABEL } from './h.js';
+import { use3d } from './prefs.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { onEvents, store } from './net.js';
 import { play, hitSound, say, hitVoice } from './sound.js';
@@ -299,6 +300,11 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             const color = e.player != null ? playerColor(e.player) : '#ffcc3d';
             const g = store.state && store.state.game;
             const name = g && e.player != null ? g.players[e.player].name : '';
+            if (window.__hikari3d) {                 // cible 3D : l'award se joue dans la scène, titre en or
+              window.__hikari3d.award(e.label, name);
+              play([`award_${e.name}`, 'award']);
+              break;
+            }
             const cssAward = () => {
               setItems((list) => list.filter((x) => x.kind !== 'hit'));
               add('award', { label: e.label, color, sub: name }, 2800);
@@ -316,6 +322,12 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
           }
           case 'bust':
             streak.set(e.player, 0);
+            if (window.__hikari3d) {
+              const b3 = window.__hikari3d;
+              later(60, () => { b3.bust(); play('bust'); });
+              say(['v_bust'], 200);
+              break;
+            }
             later(120, () => {
               drop('hit', 'veil', 'combo');
               if (!low) add('veil', { fx: 'BIG' }, 2200);
@@ -329,6 +341,13 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
           case 'checkout': {
             const g = store.state && store.state.game;
             const name = g && g.players[e.player] ? g.players[e.player].name : '';
+            if (window.__hikari3d) {
+              const b3 = window.__hikari3d;
+              const fin = e.final !== undefined ? e.final : all.some((x) => x.type === 'game_over');
+              later(80, () => { b3.gameshot(playerColor(e.player), fin); play('gameshot'); });
+              say(fin ? ['v_gameshot_match', 'v_gameshot'] : ['v_gameshot'], 300);
+              break;
+            }
             later(260, () => {
               drop('hit', 'veil', 'combo');
               if (!low) add('veil', { fx: 'BIG' }, 2200);
@@ -354,6 +373,16 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             streak.set(e.player, run);
             if (hasAward) break;                    // 100 et plus, séries… : la vidéo de l'award prend le relais
             const tier = scoreTier(total);
+            const b3 = window.__hikari3d;
+            if (b3) {                                 // total du tour en relief
+              later(650, () => { b3.score(total, tier); play(TIER_SOUND[tier]); });
+              say(`v_score${total}`, 650);
+              if (run >= 3 && run % 3 === 0) {
+                later(2000, () => { b3.onFire(); play('onfire'); });
+                say('v_onfire', 2050);
+              }
+              break;
+            }
             later(650, () => {
               if (!low && tier > 0) add('veil', { fx: 'SCORE' }, 1750);
               add('score', { value: total, tier, label: TIER_LABEL[tier] }, tier >= 3 ? 1700 : 1300);
@@ -383,9 +412,14 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             const sub = e.new_leg ? `MANCHE ${e.new_leg}` : lastRound ? 'DERNIER ROUND' : e.new_round ? `ROUND ${e.round}` : '';
             const banner = () => add('banner', { name: p.name, color: p.color, sub }, 1300);
             const snd = e.new_round ? ['round', 'next'] : 'next';
-            const key = showVideo(['next_player'],
-              { kind: 'next', prio: 1, color: p.color, big: p.name, small: sub, fallback: banner, max: 4000, sound: snd });
-            if (!key) { play(snd); banner(); }
+            const b3 = window.__hikari3d;
+            if (b3) {
+              play(snd);                               // cible 3D : la scène et la carte du joueur font le changement
+            } else {
+              const key = showVideo(['next_player'],
+                { kind: 'next', prio: 1, color: p.color, big: p.name, small: sub, fallback: banner, max: 4000, sound: snd });
+              if (!key) { play(snd); banner(); }
+            }
             drop('score', 'onfire', 'combo', 'require');
             if (e.new_leg) say([`v_leg${e.new_leg}`, 'v_next'], 350);
             else if (lastRound) say(['v_last_round', 'v_next'], 350);
@@ -398,7 +432,13 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
               const pl = gm.players[e.player];
               require = pl ? pl.score : undefined;
             }
-            if (require) {
+            if (require && b3) {
+              say(`v_require${require}`, 400);
+              later(1300, () => {
+                b3.addTitle([String(require), 'YOU REQUIRE'], { style: 'neon', color: p.color, dur: 2.2, enter: 'rise', cap: 0.24 });
+                play('require');
+              });
+            } else if (require) {
               say(`v_require${require}`, 400);
               later(1100, () => {
                 const gg = store.state && store.state.game;
@@ -413,6 +453,10 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
           }
           case 'game_start': {
             streak.clear();
+            if (use3d(store.state && store.state.game)) {   // cible 3D : l'intro se joue dans la scène
+              play('game_start');
+              break;
+            }
             const banner = () => add('banner', { name: 'GAME ON', color: '#39e6ff', sub: e.title }, 1300);
             if (!showVideo(['game_start'], { kind: 'start', prio: 2, small: e.title, fallback: banner, max: 6000, sound: 'game_start' })) {
               play('game_start');
@@ -430,7 +474,7 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
               setTimeout(() => burst(400, 400, '#ffcc3d', 70, 18), 500);
               setTimeout(() => burst(1500, 400, '#39e6ff', 70, 18), 900);
             };
-            later(hasCheckout ? 2300 : 900, () => {        // le GAME SHOT se joue d'abord
+            later(hasCheckout ? (window.__hikari3d ? 3500 : 2300) : 900, () => {        // le GAME SHOT se joue d'abord
               if (!showVideo(['winner'], { kind: 'winner', prio: 3, color, big: names || 'FIN', small: sub,
                 fallback: cssWin, max: 9000, sound: 'win' })) {
                 play('win');

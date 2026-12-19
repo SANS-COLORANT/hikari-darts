@@ -50,18 +50,26 @@ BULL3D = {'item': 5, 'opts': {}, 'script': [
     ('next', 2.4),
     ('hit', 'T20', 1.6), ('hit', 'SB', 2.4), ('hit', 'MISS', 3.0),         # 110 : LOW TON (vidéo)
 ]}
-# écran « cible 3D » : 301 sortie double, deux joueurs ; effets Cyber, puis Néon, puis Cyber pour la sortie
-CIBLE3D = {'item': 0, 'opts': {'out': 'Double'}, 'players': 2, 'prefs': {'cible': '3d', 'theme3d': 'cyber'}, 'script': [
-    ('wait', 0.6),
-    ('hit', 'T20', 1.7), ('hit', 'T20', 1.7), ('hit', 'T20', 4.2),         # 180
+# écran « cible 3D » : 301 sortie double, deux joueurs. Intro GAME ON, TON 80, score du tour, « you require »
+# et chemin de finish allumé, BUST, belle volée, puis GAME SHOT au double bull. Cyber, Néon, puis Cyber.
+CIBLE3D = {'item': 0, 'opts': {'out': 'Double'}, 'players': 2, 'prefs': {'cible': '3d', 'theme3d': 'cyber', 'qualite3d': 'haute'},
+           'script': [
+    ('wait', 3.9),                                                          # GAME ON dans la scène
+    ('hit', 'T20', 1.7), ('hit', 'T20', 1.7), ('hit', 'T20', 5.0),          # TON 80
+    ('next', 3.0),
+    ('hit', 'S5', 1.4), ('hit', 'MISS', 1.3), ('hit', 'D16', 3.6),          # 37
     ('theme', 'neon'),
-    ('next', 3.2),
-    ('hit', 'S20', 1.5), ('hit', 'D16', 1.7), ('hit', 'SB', 3.6),           # 77
+    ('next', 3.6),                                                          # 121 : you require, T20 T15 D8 allumés
+    ('hit', 'T20', 1.9), ('hit', 'T20', 3.6),                               # 1 : BUST
+    ('next', 3.0),
+    ('hit', 'D20', 1.6), ('hit', 'S20', 1.5), ('hit', 'S1', 3.4),           # 61 : belle volée
     ('theme', 'cyber'),
-    ('next', 3.6),                                                          # 121 : you require
-    ('hit', 'T20', 1.7), ('hit', 'S11', 1.5), ('hit', 'DB', 9.5),           # GAME SHOT au double bull
+    ('next', 3.6),                                                          # 121 de nouveau
+    ('hit', 'T20', 1.8), ('hit', 'S11', 1.6), ('hit', 'DB', 9.5),           # GAME SHOT au double bull
 ]}
-SCENES = {'partie': PARTIE, 'touches': TOUCHES, 'bull3d': BULL3D, 'cible3d': CIBLE3D}
+# essai rapide de la cible 3D (intro + deux fléchettes)
+ESSAI3D = {**CIBLE3D, 'script': [('wait', 3.9), ('hit', 'T20', 1.7), ('hit', 'DB', 2.0)]}
+SCENES = {'partie': PARTIE, 'touches': TOUCHES, 'bull3d': BULL3D, 'cible3d': CIBLE3D, 'essai3d': ESSAI3D}
 
 STEP = """async (T) => {
   window.__T = T;

@@ -206,6 +206,11 @@ function Sheet({ onClose }) {
       ${opt('theme3d', 'cyber', 'Cyber', 'Disque holographique, pluie de code')}
       ${opt('theme3d', 'neon', 'Néon HIKARI', 'Anneaux cyan et magenta, étincelles')}
     </div></div>`}
+    ${PREFS.cible === '3d' && html`<div class="sgroup"><h3>Qualité de la 3D</h3><div class="opts">
+      ${opt('qualite3d', 'auto', 'Auto', 'Le maximum que la tablette tient de façon fluide')}
+      ${opt('qualite3d', 'haute', 'Haute', 'Halo lumineux et ombres, toujours')}
+      ${opt('qualite3d', 'eco', 'Éco', 'Plus léger : moins de chauffe et de batterie')}
+    </div></div>`}
     <div class="sgroup"><h3>Son de la tablette</h3><div class="opts">
       ${opt('son', 'auto', 'Automatique', 'Actif quand la tablette est l’écran de jeu')}
       ${opt('son', 'on', 'Toujours actif')}

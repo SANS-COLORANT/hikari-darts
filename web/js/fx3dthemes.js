@@ -1,7 +1,12 @@
 // Effets de touche de la cible 3D (board3d.js) : un thème = une ambiance (fond animé, couleur) et une
 // recette par genre de touche (S, D, T, T20, BULL, DBULL, MISS). Tout naît au point d'impact, à la surface
 // de la cible. Les lueurs sont en mélange additif : elles éclairent sans jamais assombrir.
+// Paliers : S discret ; D et T font courir la lumière le long de leur anneau ; BULL et D-BULL sont les « héros ».
 import * as THREE from '../vendor/three/three.module.min.js';
+
+const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const RING = { D: [0.905, 1.0], T: [0.56, 0.645], SB: [0.065, 0.135], DB: [0, 0.065] };
+const sectorAngle = (n) => Math.PI / 2 - ORDER.indexOf(n) * ((2 * Math.PI) / 20);
 
 const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%&@*+=<>?!/|{}[]~^:;ΣΩΔΨλπ∞≡◊';
 
@@ -25,7 +30,7 @@ export function glyphAtlas() {
 
 const ADD = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
 const SIZE = { S: 0.3, D: 0.38, T: 0.4, T20: 0.55, BULL: 0.58, DBULL: 0.72, MISS: 0.22 };
-const COUNT = { S: 40, D: 70, T: 80, T20: 150, BULL: 160, DBULL: 220, MISS: 16 };
+const COUNT = { S: 26, D: 45, T: 50, T20: 90, BULL: 100, DBULL: 140, MISS: 16 };
 
 /** Effet : des objets 3D, un début, une durée, et une fonction qui les anime (k de 0 à 1). */
 function effect(parent, objects, t0, dur, step, shared = []) {
@@ -68,7 +73,7 @@ function zoneGlow(board, zones, color, t0, dur = 1.1, peak = 0.85) {
 }
 
 /** Halo rond au point d'impact (faux « bloom »). */
-function glowSprite(board, p, color, size, t0, dur = 0.7) {
+export function glowSprite(board, p, color, size, t0, dur = 0.7) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: board.glow, color, opacity: 0, ...ADD }));
   s.position.set(p.x, p.y, 0.06);
   return effect(board.board, [s], t0, dur, (k) => {
@@ -79,7 +84,7 @@ function glowSprite(board, p, color, size, t0, dur = 0.7) {
 }
 
 /** Anneau fin qui s'élargit sur la cible. */
-function ringWave(board, p, color, r1, t0, dur = 0.7, width = 0.012, z = 0.008) {
+export function ringWave(board, p, color, r1, t0, dur = 0.7, width = 0.012, z = 0.008) {
   const m = new THREE.Mesh(new THREE.RingGeometry(1 - width, 1, 128), new THREE.MeshBasicMaterial({ color, opacity: 0, side: THREE.DoubleSide, ...ADD }));
   m.position.set(p.x, p.y, z);
   return effect(board.board, [m], t0, dur, (k) => {
@@ -87,6 +92,101 @@ function ringWave(board, p, color, r1, t0, dur = 0.7, width = 0.012, z = 0.008) 
     m.scale.setScalar(0.02 + r1 * e);
     m.material.opacity = (1 - k) ** 1.5;
   });
+}
+
+const ARC_FS = `uniform vec3 uColor; uniform float uT; uniform float uA; uniform float uSpeed; uniform float uI; varying vec2 vP;
+void main() {
+  float a = atan(vP.y, vP.x);
+  float d = abs(mod(a - uA + 3.14159265, 6.2831853) - 3.14159265);
+  float front = uT * uSpeed;
+  float head = exp(-pow(d - front, 2.0) / 0.012);
+  float tail = d < front ? exp(-(front - d) * 2.2) * 0.45 : 0.0;
+  float origin = exp(-d * d / 0.02) * exp(-uT * 3.0) * 1.5;
+  gl_FragColor = vec4(uColor * (head * 1.6 + tail + origin) * uI, 1.0);
+}`;
+const ARC_VS = `varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+
+/** La lumière court le long d'un anneau (double, triple) dans les deux sens, depuis la case touchée. */
+export function arcRun(board, ring, angle, color, t0, dur = 0.9, speed = 5.5, amp = 1) {
+  const [r0, r1] = RING[ring];
+  const mat = new THREE.ShaderMaterial({ vertexShader: ARC_VS, fragmentShader: ARC_FS, ...ADD, side: THREE.DoubleSide,
+    uniforms: { uColor: { value: new THREE.Color(color) }, uT: { value: 0 }, uA: { value: angle }, uSpeed: { value: speed }, uI: { value: 0 } } });
+  const m = new THREE.Mesh(new THREE.RingGeometry(r0 + 0.004, r1 - 0.004, 180, 1), mat);
+  m.position.z = 0.0078;
+  return effect(board.board, [m], t0, dur, (k, t) => {
+    mat.uniforms.uT.value = t;
+    mat.uniforms.uI.value = amp * (1 - k) ** 1.2;
+  });
+}
+
+const labelCache = new Map();
+function labelTexture(text, color) {
+  const key = text + color.getHexString();
+  if (labelCache.has(key)) return labelCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const x = c.getContext('2d');
+  x.font = "italic 900 92px Saira, 'Saira Condensed', sans-serif";
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.shadowColor = `#${color.getHexString()}`;
+  x.shadowBlur = 22;
+  x.fillStyle = `#${color.getHexString()}`;
+  x.fillText(text, 256, 68);
+  x.shadowBlur = 0;
+  x.fillStyle = 'rgba(255,255,255,0.92)';
+  x.fillText(text, 256, 68);
+  x.globalCompositeOperation = 'destination-out';      // lignes de balayage : effet holographique
+  x.fillStyle = 'rgba(0,0,0,0.35)';
+  for (let y = 0; y < 128; y += 4) x.fillRect(0, y, 512, 1.5);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  labelCache.set(key, t);
+  return t;
+}
+
+/** Étiquette holographique qui flotte au-dessus de la fléchette (TRIPLE, DOUBLE, BULL…). */
+export function floatLabel(board, text, p, color, t0, dur = 1.25) {
+  const c = new THREE.Color(color);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(text, c), transparent: true, opacity: 0,
+    depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+  const base = new THREE.Vector3(p.x + 0.14, p.y + 0.16, 0.16);
+  s.renderOrder = 5;
+  return effect(board.board, [s], t0, dur, (k, t) => {
+    const flick = t < 0.18 ? (Math.sin(t * 120) > 0 ? 1 : 0.25) : 1;
+    const v = (k < 0.1 ? k / 0.1 : 1) * (k > 0.7 ? (1 - k) / 0.3 : 1);
+    s.material.opacity = v * flick * 1.4;
+    s.position.copy(base).add(new THREE.Vector3(0, 0.04 * k, 0.05 * k));
+    const sc = 0.34 * (t < 0.12 ? 0.7 + 0.3 * (t / 0.12) : 1);
+    s.scale.set(sc, sc / 4, 1);
+  });
+}
+
+const LABEL = { D: 'DOUBLE', T: 'TRIPLE', T20: 'TRIPLE 20', BULL: 'BULL', DBULL: 'D-BULL', MISS: 'MISS' };
+
+/** Recette commune aux thèmes : course de lumière sur l'anneau, étiquette, cascade des bulls. */
+function common(board, { kind, point, hit, t0 }, color, alt) {
+  const out = [];
+  const a = hit && hit.number && hit.number !== 25 ? sectorAngle(hit.number) : Math.atan2(point.y, point.x);
+  if (kind === 'D') out.push(arcRun(board, 'D', a, color, t0, 0.95, 5.5, 1.1));
+  if (kind === 'T' || kind === 'T20') out.push(arcRun(board, 'T', a, color, t0, kind === 'T20' ? 1.2 : 0.95, kind === 'T20' ? 7 : 5.5, 1.2));
+  if (kind === 'T20') out.push(arcRun(board, 'D', a, alt, t0 + 0.12, 1.0, 7, 0.8));
+  if (kind === 'BULL' || kind === 'DBULL') {               // cascade : chaque anneau s'allume quand l'onde passe
+    out.push(arcRun(board, 'T', Math.PI / 2, color, t0 + 0.14, 1.1, 9, 1.1));
+    out.push(arcRun(board, 'D', -Math.PI / 2, alt, t0 + 0.24, 1.1, 9, 1.1));
+    out.push(ringWave(board, new THREE.Vector3(), color, 1.25, t0, 0.9, 0.01));
+    if (kind === 'DBULL') {
+      out.push(starLines(board, new THREE.Vector3(0, 0, 0), new THREE.Color(1, 1, 1), 20, 1.0, t0 + 0.03, 0.55, true));
+      out.push(arcRun(board, 'T', -Math.PI / 2, alt, t0 + 0.34, 1.0, 9, 0.9));
+    }
+  }
+  if (LABEL[kind]) out.push(floatLabel(board, LABEL[kind], point, kind === 'MISS' ? new THREE.Color(0xff3040) : color, t0 + 0.05));
+  if (kind === 'MISS') {
+    out.push(sparks(board, point, [new THREE.Color(0xff3040), new THREE.Color(0xffa080)], 40, t0, 0.7));
+    out.push(ringWave(board, point, new THREE.Color(0xff3040), 0.25, t0, 0.5, 0.05));
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ thème CYBER (comme l'appli DARTSLIVE)
@@ -102,7 +202,7 @@ void main() {
   float dots = step(0.5, fract(a / 6.2832 * 64.0)) * smoothstep(0.03, 0.0, abs(r - 0.93));
   float edge = smoothstep(0.025, 0.0, abs(r - 0.985));
   float ticks = step(0.8, fract(a / 6.2832 * 16.0)) * smoothstep(0.05, 0.0, abs(r - 0.72)) * 0.6;
-  float fill = pow(1.0 - r, 1.6) * 0.6;
+  float fill = pow(1.0 - r, 2.2) * 0.3;
   float v = fill + spokes * 0.9 + rings + dots * 1.3 + edge * 0.8 + ticks;
   gl_FragColor = vec4(uColor * v * uI, 1.0);
 }`;
@@ -117,7 +217,7 @@ function holoDisk(board, p, color, radius, t0, dur = 1.35) {
     const grow = 1 - Math.exp(-k * 9);
     m.scale.setScalar(radius * (0.15 + 0.85 * grow));
     const flicker = k < 0.25 ? 0.7 + 0.3 * Math.sin(t * 70) : 1;
-    mat.uniforms.uI.value = (k < 0.05 ? k / 0.05 : (1 - k) ** 1.4) * 1.6 * flicker;
+    mat.uniforms.uI.value = (k < 0.05 ? k / 0.05 : (1 - k) ** 1.4) * 1.1 * flicker;
     mat.uniforms.uSpin.value = t * 0.8;
   });
 }
@@ -140,7 +240,7 @@ void main() {
   float r = floor(vG / 8.0);
   vec2 uv = vec2((c + gl_PointCoord.x) / 8.0, 1.0 - (r + gl_PointCoord.y) / 8.0);
   float g = texture2D(uAtlas, uv).a;
-  gl_FragColor = vec4(uColor * g * vA * 1.6, 1.0);
+  gl_FragColor = vec4(uColor * g * vA * 1.1, 1.0);
 }`;
 
 function glyphBurst(board, p, color, n, t0, spread = 1.0) {
@@ -157,7 +257,7 @@ function glyphBurst(board, p, color, n, t0, spread = 1.0) {
     vel.set([Math.cos(a) * v, Math.sin(a) * v + 0.08, Math.random() * 0.3], i * 3);
     glyph[i] = Math.floor(Math.random() * 64);
     delay[i] = Math.random() * 0.25;
-    size[i] = 0.035 + Math.random() * 0.05;
+    size[i] = 0.018 + Math.random() * 0.03;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -209,15 +309,16 @@ function cyberTheme(board) {
   return {
     accent: 0x2ff3e0,
     light: 0x2ff3e0,
-    hit({ kind, point, zones, t0 }) {
+    boost(t0, amp = 1.4) { boostT = t0; boostAmp = amp; },
+    hit({ kind, point, zones, t0, hit }) {
       const big = kind === 'T20' || kind === 'BULL' || kind === 'DBULL';
-      const out = [];
+      const out = common(board, { kind, point, hit, t0 }, cyan, new THREE.Color(0x9ffcff));
       if (kind !== 'MISS') {
         out.push(...zoneGlow(board, zones, new THREE.Color(0x0c8f8a), t0, big ? 1.4 : 1.1, big ? 0.6 : 0.45));
         out.push(holoDisk(board, point, cyan, SIZE[kind], t0, big ? 1.6 : 1.3));
       }
-      out.push(glowSprite(board, point, cyan, big ? 0.7 : 0.4, t0));
-      out.push(glyphBurst(board, point, cyan, COUNT[kind], t0, big ? 1.5 : 1.0));
+      out.push(glowSprite(board, point, kind === 'MISS' ? new THREE.Color(0xff3040) : cyan, big ? 0.7 : 0.4, t0));
+      if (kind !== 'MISS') out.push(glyphBurst(board, point, cyan, COUNT[kind], t0, big ? 1.5 : 1.0));
       if (big) {
         out.push(ringWave(board, point, cyan, 1.6, t0 + 0.04, 0.8, 0.008));
         out.push(ringWave(board, point, new THREE.Color(0xffffff), 1.1, t0, 0.5, 0.015));
@@ -261,7 +362,7 @@ void main() {
   gl_FragColor = vec4(vC * g * g * vA * 1.8, 1.0);
 }`;
 
-function sparks(board, p, colors, n, t0, speed = 1.0) {
+export function sparks(board, p, colors, n, t0, speed = 1.0) {
   const pos = new Float32Array(n * 3);
   const vel = new Float32Array(n * 3);
   const col = new Float32Array(n * 3);
@@ -323,11 +424,11 @@ function pillar(board, p, color, height, t0, dur = 0.8) {
 }
 
 /** Éclair en étoile à la surface de la cible (grosses touches). */
-function starLines(board, p, color, n, len, t0, dur = 0.6) {
+export function starLines(board, p, color, n, len, t0, dur = 0.6, wires = false) {
   const objs = [];
   for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.012), new THREE.MeshBasicMaterial({ color, opacity: 0, ...ADD }));
-    const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, wires ? 0.008 : 0.012), new THREE.MeshBasicMaterial({ color, opacity: 0, ...ADD }));
+    const a = wires ? sectorAngle(ORDER[i % 20]) + Math.PI / 20 : (i / n) * Math.PI * 2 + Math.random() * 0.2;
     m.rotation.z = a;
     m.userData.a = a;
     m.position.set(p.x, p.y, 0.011);
@@ -363,16 +464,19 @@ function neonTheme(board) {
   return {
     accent: 0xff3da8,
     light: 0xff3da8,
-    hit({ kind, point, color, zones, t0 }) {
+    boost(t0) { pulseT = t0; },
+    hit({ kind, point, color, zones, t0, hit }) {
       const big = kind === 'T20' || kind === 'BULL' || kind === 'DBULL';
       const pc = new THREE.Color(color);
-      const out = [];
+      const out = common(board, { kind, point, hit, t0 }, magenta, cyan);
       if (kind !== 'MISS') out.push(...zoneGlow(board, zones, pc, t0, big ? 1.4 : 1.0, big ? 0.95 : 0.75));
       out.push(glowSprite(board, point, pc, big ? 0.8 : 0.45, t0, 0.8));
-      out.push(ringWave(board, point, magenta, SIZE[kind] * 1.6, t0, 0.65, 0.03));
-      out.push(ringWave(board, point, cyan, SIZE[kind] * 2.2, t0 + 0.07, 0.75, 0.02));
-      if (kind !== 'MISS') out.push(pillar(board, point, pc, big ? 1.1 : 0.6, t0, big ? 1.0 : 0.7));
-      out.push(sparks(board, point, [pc, cyan, magenta, white], Math.round(COUNT[kind] * 0.8), t0, big ? 1.4 : 1.0));
+      if (kind !== 'MISS') {
+        out.push(ringWave(board, point, magenta, SIZE[kind] * 1.6, t0, 0.65, 0.03));
+        out.push(ringWave(board, point, cyan, SIZE[kind] * 2.2, t0 + 0.07, 0.75, 0.02));
+        out.push(pillar(board, point, pc, big ? 0.7 : 0.32, t0, big ? 0.8 : 0.5));
+        out.push(sparks(board, point, [pc, cyan, magenta, white], Math.round(COUNT[kind] * 0.8), t0, big ? 1.4 : 1.0));
+      }
       if (big) {
         out.push(starLines(board, point, gold, 14, 1.2, t0 + 0.02, 0.6));
         out.push(ringWave(board, point, white, 1.9, t0 + 0.1, 0.9, 0.006));

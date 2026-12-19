@@ -105,6 +105,7 @@ class Game:
     category = 'classic'
     description = ''
     layout = 'score'          # x01 | cricket | score | board
+    calls_score = False       # l'annonceur lit le total du tour (jeux à points : 01, Count-Up)
     min_players = 1
     max_players = 8
     darts_per_turn = 3
@@ -213,6 +214,10 @@ class Game:
     def player_extra(self, p: PlayerState) -> dict:
         return {}
 
+    def turn_info(self) -> dict:
+        """Ajouts à l'événement « joueur suivant » (ex. 01 : score à finir, pour l'annonceur)."""
+        return {}
+
     def ranking(self) -> list[int]:
         return sorted(range(len(self.players)), key=lambda i: -self.players[i].score)
 
@@ -290,7 +295,8 @@ class Game:
                 self.on_round_limit(now)
         if self.phase != 'over' and getattr(self, '_win', None) is None:
             self.phase = 'turn_over'
-            self.emit('turn_end', player=p.idx, total=total, next=self.peek_next())
+            self.emit('turn_end', player=p.idx, total=total, next=self.peek_next(),
+                      scoring=self.calls_score, bust=self.message == 'BUST')
 
     def peek_next(self) -> int | None:
         n = len(self.players)
@@ -332,7 +338,8 @@ class Game:
                 return
         self.current = nxt
         self.start_turn(now)
-        self.emit('next_player', player=self.current, round=self.round, new_round=wrapped)
+        self.emit('next_player', player=self.current, round=self.round, new_round=wrapped,
+                  last_round=bool(self.max_rounds and self.round >= self.max_rounds), **self.turn_info())
 
     def finish(self, winners: list[int], now: float, reason: str = ''):
         self.phase = 'over'

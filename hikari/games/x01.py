@@ -12,6 +12,7 @@ class X01(Game):
     title = '01'
     category = 'classic'
     layout = 'x01'
+    calls_score = True
     description = "Partez de 501 (ou 301, 701…) et descendez exactement à zéro."
     options = [
         Option('start', 'Score de départ', [(301, '301'), (501, '501'), (701, '701'), (901, '901'),
@@ -95,8 +96,9 @@ class X01(Game):
             self.note('GAME SHOT', 'good')
             self.message = 'GAME SHOT'
             p.data['legs'] += 1
-            self.emit('checkout', player=p.idx, value=self.turn_start_score)
-            if p.data['legs'] >= self.opts['legs']:
+            final = p.data['legs'] >= self.opts['legs']
+            self.emit('checkout', player=p.idx, value=self.turn_start_score, final=final)
+            if final:
                 self.win([p.idx], 'checkout')
             else:
                 self.leg_over = True
@@ -142,7 +144,12 @@ class X01(Game):
             self.round = 1
             self.current = self.leg_starter
             self.start_turn(now)
-            self.emit('next_player', player=self.current, round=1, new_round=True, new_leg=self.leg)
+            self.emit('next_player', player=self.current, round=1, new_round=True, new_leg=self.leg,
+                      last_round=False, **self.turn_info())
+
+    def turn_info(self):
+        # début de tour : score finissable en 3 fléchettes -> « You require … »
+        return {'require': self.player.score} if self.checkout_path() else {}
 
     def checkout_path(self):
         p = self.player

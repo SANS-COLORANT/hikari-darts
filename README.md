@@ -429,6 +429,20 @@ Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', 
   faible. Utilisez l'alimentation officielle 5,1 V / 2,5 A (micro-USB pour le Pi 3). En attendant,
   `arm_freq=600` dans `config.txt` limite la consommation.
 
+## Annonceur et animations de jeu
+
+- **Voix d'annonceur** (Kokoro, voix « am_michael ») : doubles, triples et bull (« Triple twenty! »), total de
+  chaque tour en 01 et Count-Up (« Ninety-nine! », « No score! »), « Bust! », « Game shot, and the match! »,
+  rounds, dernier round, manches, joueur suivant, et « You require 32 » quand le score se finit en 3 fléchettes.
+  424 fichiers `web/sounds/v_*.mp3`, générés par `tools/sons/voix_annonces.py` (sur le PC, avec Kokoro) puis
+  traités par `tools/sons/sons_voix.py`. Les scores et « you require » sont chargés à la demande.
+- **Animations** : total du tour au centre à chaque tour (compteur, or et rayons dès 60), BUST (écran qui se
+  fissure et saute), GAME SHOT, YOU REQUIRE avec le chemin conseillé, ON FIRE (trois tours à 60 et plus
+  d'affilée), 2 TRIPLES / 2 BULLS dans le même tour ; simples et doubles plus vivants. Sons dans
+  `tools/sons/sons_jeu.py`.
+- **Démo filmée** : `tools/videos/filmer_partie.py` filme une partie image par image (horloge figée), puis
+  `tools/videos/mixer_sons.py` pose chaque son à son instant et assemble le MP4.
+
 ## Carte directe ED310 (PCB de la cible)
 
 Avec la carte directe, les nappes de la membrane arrivent sur d'autres GPIO que le plan de câblage

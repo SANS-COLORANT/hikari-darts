@@ -4,6 +4,13 @@
 //   award_hat_trick, award_ton80, award, win, game_start, move, ok, tick, mole_pop, mole_hit, error
 //   Plusieurs variantes : award_1.mp3, award_2.mp3… (tirage au hasard)
 import { store } from './net.js';
+import { fxClock, later } from './hitfx.js';
+
+// Pour filmer une démo (horloge manuelle) : chaque son lancé est noté avec son instant, puis mixé à part.
+function logSound(url, t) {
+  if (!fxClock.manual) return;
+  (window.__sndLog = window.__sndLog || []).push({ url, t });
+}
 
 let ctx = null;
 let master = null;
@@ -41,20 +48,30 @@ export function isEnabled() {
   return enabled;
 }
 
-async function loadBuffer(url) {
+// Annonces chargées à la demande (scores, « you require », rounds : plus de 400 fichiers) : on n'en
+// garde que les dernières en mémoire. Les autres sons sont décodés au démarrage.
+const LAZY = /^v_(score|require|round|leg)\d/;
+const lazyOrder = [];
+const LAZY_KEEP = 40;
+
+async function loadBuffer(url, lazy = false) {
   if (buffers.has(url)) return buffers.get(url);
   const p = fetch(url).then((r) => r.arrayBuffer()).then((b) => ac().decodeAudioData(b)).catch(() => null);
   buffers.set(url, p);
+  if (lazy) {
+    lazyOrder.push(url);
+    while (lazyOrder.length > LAZY_KEEP) buffers.delete(lazyOrder.shift());
+  }
   return p;
 }
 
-/** Charge et décode à l'avance tous les sons fournis (tablette : le son d'un award part avec sa vidéo). */
+/** Charge et décode à l'avance les sons fournis (tablette : le son d'un award part avec sa vidéo). */
 let preloaded = false;
 export function preloadAll() {
   const s = store.info && store.info.sounds;
   if (preloaded || !s || !ac()) return;
   preloaded = true;
-  const urls = Object.values(s).flat();
+  const urls = Object.entries(s).filter(([k]) => !LAZY.test(k)).map(([, v]) => v).flat();
   let i = 0;
   const step = () => {                       // un par un, sans bloquer l'affichage
     if (i >= urls.length) return;
@@ -146,8 +163,9 @@ export function play(keys) {
   for (const k of list) {
     const url = fileFor(k);
     if (url) {
+      logSound(url, fxClock.now());
       loadBuffer(url).then((buf) => {
-        if (!buf) return;
+        if (!buf || fxClock.manual) return;
         const src = c.createBufferSource();
         src.buffer = buf;
         src.connect(master);
@@ -169,4 +187,55 @@ export function hitSound(hit) {
   if (hit.ring === 'MISS') return play('miss');
   const fam = { S: 'S', D: 'D', T: 'T', BULL: hit.ring === 'DB' ? 'dbull' : 'bull' }[hit.family];
   play([`hit_${hit.code}`, `hit_${fam}`]);
+}
+
+// --------------------------------------------------------------- annonceur
+// Les annonces se suivent sans se couvrir : chacune attend la fin de la précédente (la réverbération,
+// les 0,4 dernières secondes du fichier, peut chevaucher la suivante).
+const VOICE_TAIL = 0.4;
+let voiceFree = 0;
+let voiceOn = true;
+export function setVoice(on) {
+  voiceOn = on;
+}
+
+function voiceNow() {
+  return fxClock.manual ? fxClock.now() : (ctx ? ctx.currentTime : 0);
+}
+
+/** Annonce : première clé qui a un fichier (pas de voix synthétisée de secours). delay en ms. */
+export function say(keys, delay = 0) {
+  if (!enabled || !voiceOn || !ac()) return;
+  const list = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
+  let url = null;
+  let key = null;
+  for (const k of list) {
+    url = fileFor(k);
+    if (url) { key = k; break; }
+  }
+  if (!url) return;
+  const ready = loadBuffer(url, LAZY.test(key));
+  later(delay, () => {
+    ready.then((buf) => {
+      if (!buf) return;
+      const now = voiceNow();
+      const start = Math.max(now + 0.01, voiceFree);
+      voiceFree = start + Math.max(0.2, buf.duration - VOICE_TAIL);
+      if (fxClock.manual) { logSound(url, start); return; }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(master);
+      src.start(start);
+    });
+  });
+}
+
+/** Annonce d'une fléchette : doubles, triples et bull (les simples restent muets). */
+export function hitVoice(hit, delay = 280) {
+  if (!hit || hit.ring === 'MISS') return;
+  if (hit.ring === 'DB') return say('v_dbull', delay);
+  if (hit.family === 'BULL') return say('v_bull', delay);
+  if (hit.family === 'T') return say(`v_t${hit.number}`, delay);
+  if (hit.family === 'D') return say(`v_d${hit.number}`, delay);
+  return undefined;
 }

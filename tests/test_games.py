@@ -204,3 +204,40 @@ def test_presets_are_valid():
         g = GAMES[p['game']]
         keys = {o.key for o in g.options}
         assert set(p['opts']) <= keys, p['id']
+
+
+def test_announcer_events_x01():
+    """Annonceur : total du tour, score à finir au début du tour, bust, game shot final."""
+    g = GAMES['x01']([{'name': 'A'}], {'start': 301, 'out': 'double'}, now=0)
+    g.take_events()
+    play(g, ['T20', 'S19', 'S20'])
+    ev = g.take_events()
+    te = [e for e in ev if e['type'] == 'turn_end'][0]
+    assert te['total'] == 99 and te['scoring'] and not te['bust']
+    g.next_turn(1)
+    nxt = [e for e in g.take_events() if e['type'] == 'next_player'][0]
+    assert nxt['new_round'] and 'require' not in nxt and nxt['last_round'] is False     # 202 : pas finissable
+    play(g, ['T19', 'T14', 'MISS'])
+    g.next_turn(2)
+    nxt = [e for e in g.take_events() if e['type'] == 'next_player'][0]
+    assert nxt['require'] == 103
+    play(g, ['T20', 'S3', 'S20'])
+    g.next_turn(3)
+    assert [e for e in g.take_events() if e['type'] == 'next_player'][0]['require'] == 20
+    play(g, ['T20'])                                     # 60 > 20 : bust
+    ev = g.take_events()
+    assert any(e['type'] == 'bust' for e in ev)
+    assert [e for e in ev if e['type'] == 'turn_end'][0]['bust']
+    g.next_turn(4)
+    g.take_events()
+    play(g, ['D10'])
+    ev = g.take_events()
+    co = [e for e in ev if e['type'] == 'checkout'][0]
+    assert co['final'] and co['value'] == 20 and any(e['type'] == 'game_over' for e in ev)
+
+
+def test_cricket_does_not_call_score():
+    g = GAMES['cricket'](P2, {}, now=0)
+    g.take_events()
+    play(g, ['T20', 'T19', 'S18'])
+    assert not [e for e in g.take_events() if e['type'] == 'turn_end'][0]['scoring']

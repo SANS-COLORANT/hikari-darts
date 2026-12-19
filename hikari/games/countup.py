@@ -10,6 +10,7 @@ from .base import Game, Option, scoring_award
 
 class CountUp(Game):
     id = 'countup'
+    calls_score = True
     title = 'COUNT-UP'
     category = 'classic'
     layout = 'score'

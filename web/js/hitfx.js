@@ -6,6 +6,8 @@ const TAU = Math.PI * 2;
 export const HIT_COLOR = {
   S: [255, 184, 92], D: [255, 62, 138], T: [57, 230, 255], T20: [120, 240, 255],
   BULL: [255, 204, 61], DBULL: [255, 214, 110], MISS: [124, 134, 184],
+  SC0: [124, 134, 184], SC1: [220, 232, 255], SC2: [57, 230, 255], SC3: [255, 196, 64], SC4: [255, 150, 40],
+  BUST: [255, 46, 70], GAMESHOT: [255, 206, 84], REQUIRE: [57, 230, 255], ONFIRE: [255, 120, 30], COMBO: [120, 240, 255],
 };
 const WHITE = [255, 255, 255];
 
@@ -18,6 +20,19 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 // Horloge : réglable pour filmer image par image (tools/videos).
 export const fxClock = { now: () => performance.now() / 1000, manual: false };
+
+// Minuterie des effets : setTimeout en temps normal ; quand on filme (horloge manuelle), elle suit l'horloge.
+const pending = [];
+export function later(ms, fn) {
+  if (!fxClock.manual) return setTimeout(fn, ms);
+  pending.push({ at: fxClock.now() + ms / 1000, fn });
+  return 0;
+}
+function runPending() {
+  const now = fxClock.now();
+  pending.sort((p, q) => p.at - q.at);
+  while (pending.length && pending[0].at <= now + 1e-6) pending.shift().fn();
+}
 
 // Halo : dégradé radial dessiné une fois par couleur puis étiré (rond, ou en trait pour les reflets).
 const sprites = new Map();
@@ -239,6 +254,114 @@ function bolt(x0, y0, x1, y1, o) {
   } };
 }
 
+// fissure de verre : branches brisées qui partent du choc et restent un instant (BUST)
+function crack(x, y, o) {
+  const { c, n = 9, len = 900, seed = 3 } = o;
+  const rnd = seeded(seed);
+  const branches = [];
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * TAU + (rnd() - 0.5) * 0.5;
+    const L = len * (0.45 + 0.55 * rnd());
+    const pts = [[x, y]];
+    let px = x; let py = y; let a = ang;
+    const steps = 7 + Math.floor(rnd() * 4);
+    for (let k = 1; k <= steps; k++) {
+      a += (rnd() - 0.5) * 0.7;
+      px += Math.cos(a) * L / steps; py += Math.sin(a) * L / steps * 0.8;
+      pts.push([px, py]);
+    }
+    const kid = 2 + Math.floor(rnd() * (steps - 3));                     // une petite branche
+    const ka = a + (rnd() > 0.5 ? 1 : -1) * (0.5 + rnd() * 0.6);
+    const [kx, ky] = pts[kid];
+    branches.push({ pts, kid: [[kx, ky], [kx + Math.cos(ka) * L * 0.25, ky + Math.sin(ka) * L * 0.2]] });
+  }
+  const draw = (ctx, pts, reach, w, col, a) => {
+    const m = Math.max(2, Math.ceil(pts.length * reach));
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < m && i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.lineWidth = w; ctx.strokeStyle = rgba(col, a); ctx.stroke();
+  };
+  return { ...o, draw(ctx, t, p) {
+    const reach = out5(Math.min(1, p / 0.12));
+    const a = p < 0.6 ? 1 : (1 - p) / 0.4;
+    ctx.lineJoin = 'miter';
+    for (const b of branches) {
+      draw(ctx, b.pts, reach, 9, c, 0.18 * a);
+      draw(ctx, b.pts, reach, 2.6, c, 0.9 * a);
+      draw(ctx, b.pts, reach, 1, WHITE, a);
+      if (reach > 0.6) draw(ctx, b.kid, 1, 1.4, WHITE, 0.8 * a);
+    }
+  } };
+}
+
+// flammes : particules qui montent du bas de l'écran, du blanc au rouge (ON FIRE)
+function flames(o) {
+  const { n = 160, x0 = 0, x1 = 1920, y = 1100, height = 520 } = o;
+  const ps = [];
+  for (let i = 0; i < n; i++) {
+    ps.push({ x: rand(x0, x1), t0: rand(0, 0.9), life: rand(0.5, 1.0), vy: rand(0.7, 1.25) * height,
+      sway: rand(-60, 60), r: rand(26, 70), ph: rand(0, TAU) });
+  }
+  const hot = [255, 245, 200]; const mid = [255, 150, 30]; const cold = [200, 30, 10];
+  return { ...o, draw(ctx, t, p) {
+    const fade = p < 0.75 ? 1 : (1 - p) / 0.25;
+    for (const q of ps) {
+      const tt = t - q.t0;
+      if (tt < 0 || tt > q.life) continue;
+      const k = tt / q.life;
+      const col = k < 0.35 ? mixc(hot, mid, k / 0.35) : mixc(mid, cold, (k - 0.35) / 0.65);
+      const px = q.x + q.sway * Math.sin(q.ph + tt * 6) * k;
+      const py = y - q.vy * tt;
+      const r = q.r * (1 - 0.6 * k);
+      const s = glowSprite(col);
+      ctx.globalAlpha = (1 - k) ** 1.3 * 0.75 * fade;
+      ctx.drawImage(s, px - r, py - r * 1.5, 2 * r, 3 * r);
+    }
+    ctx.globalAlpha = 1;
+  } };
+}
+
+// paillettes d'or qui tombent en tournoyant (GAME SHOT)
+function confetti(x, y, o) {
+  const { c, n = 90, speed = 1300 } = o;
+  const ps = [];
+  for (let i = 0; i < n; i++) {
+    const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.6;
+    const v = speed * rand(0.35, 1);
+    ps.push({ vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, w: rand(8, 16), h: rand(3, 7), r0: rand(0, TAU),
+      vr: rand(-9, 9), life: rand(1.0, 1.8), tint: Math.random() });
+  }
+  return { ...o, draw(ctx, t) {
+    for (const q of ps) {
+      if (t > q.life) continue;
+      const k = t / q.life;
+      const f = (1 - Math.exp(-2.8 * t)) / 2.8;
+      const px = x + q.vx * f;
+      const py = y + q.vy * f + 0.5 * 700 * t * t;
+      const flip = Math.abs(Math.cos(q.r0 + q.vr * t));
+      ctx.save(); ctx.translate(px, py); ctx.rotate(q.r0 + q.vr * t * 0.5);
+      ctx.fillStyle = rgba(mixc(c, WHITE, q.tint * 0.6 * flip), (1 - k) ** 0.8);
+      ctx.fillRect(-q.w / 2, -q.h * flip / 2, q.w, Math.max(1, q.h * flip));
+      ctx.restore();
+    }
+  } };
+}
+
+// bande de lumière qui balaie l'écran en diagonale (beaux tours)
+function sweep(o) {
+  const { c, w = 260, angle = -0.35, a = 0.35 } = o;
+  return { ...o, draw(ctx, t, p) {
+    const k = out3(p);
+    const cx = -400 + 2720 * k;
+    ctx.save(); ctx.translate(cx, 540); ctx.rotate(angle);
+    const gr = ctx.createLinearGradient(-w, 0, w, 0);
+    gr.addColorStop(0, rgba(c, 0)); gr.addColorStop(0.45, rgba(c, a * (1 - p)));
+    gr.addColorStop(0.5, rgba(WHITE, a * 1.2 * (1 - p))); gr.addColorStop(0.55, rgba(c, a * (1 - p))); gr.addColorStop(1, rgba(c, 0));
+    ctx.fillStyle = gr; ctx.fillRect(-w, -1400, 2 * w, 2800);
+    ctx.restore();
+  } };
+}
+
 function flash(o) {
   const { c, a = 0.4 } = o;
   return { ...o, draw(ctx, t, p) {
@@ -256,19 +379,26 @@ function recipe(kind, x, y) {
   const add = (t0, dur, item) => L.push(at(t0, dur, item));
   switch (kind) {
     case 'S':
-      add(0, 0.45, glow(x, y, { c, r: 230 }));
-      add(0, 0.5, ring(x, y, { c, r0: 40, r1: 300, w: 5 }));
-      add(0, 0.42, slash(x, y, { c, angle: -0.35, len: 560, w: 18 }));
-      add(0, 0.65, sparks(x, y, { c, n: 18, speed: 900 }));
+      add(0, 0.5, glow(x, y, { c, r: 270 }));
+      add(0, 0.45, glow(x, y, { c, r: 700, sx: 1, sy: 0.04, a: 0.6 }));        // reflet horizontal
+      add(0, 0.5, ring(x, y, { c, r0: 40, r1: 320, w: 6 }));
+      add(0.06, 0.5, ring(x, y, { c: WHITE, r0: 30, r1: 210, w: 2 }));
+      add(0, 0.42, slash(x, y, { c, angle: -0.35, len: 620, w: 20 }));
+      add(0, 0.75, sparks(x, y, { c, n: 28, speed: 1000 }));
+      add(0, 0.7, shards(x, y, { c, n: 6, speed: 800, size: 10 }));
       break;
     case 'D':
-      add(0, 0.5, glow(x, y, { c, r: 260 }));
-      add(0, 0.55, ring(x, y, { c, r0: 40, r1: 330, w: 6 }));
-      add(0.07, 0.55, ring(x, y, { c, r0: 30, r1: 400, w: 4 }));
+      add(0, 0.16, flash({ c, a: 0.12 }));
+      add(0, 0.55, glow(x, y, { c, r: 320 }));
+      add(0, 0.5, glow(x, y, { c, r: 900, sx: 1, sy: 0.045, a: 0.7 }));
+      add(0, 0.55, ring(x, y, { c, r0: 40, r1: 360, w: 7 }));
+      add(0.07, 0.55, ring(x, y, { c, r0: 30, r1: 450, w: 4 }));
+      add(0.1, 0.5, ring(x, y, { c: WHITE, r0: 20, r1: 240, w: 2 }));
       for (const [k, d] of [[-1, 0], [1, 0.05]]) {
-        add(d, 0.45, slash(x + k * 24 * Math.sin(0.35), y + k * 24 * Math.cos(0.35), { c, angle: -0.35, len: 640, w: 16 }));
+        add(d, 0.45, slash(x + k * 26 * Math.sin(0.35), y + k * 26 * Math.cos(0.35), { c, angle: -0.35, len: 760, w: 18 }));
       }
-      add(0, 0.7, sparks(x, y, { c, n: 26, speed: 1050 }));
+      add(0, 0.8, sparks(x, y, { c, n: 38, speed: 1150 }));
+      add(0, 0.8, shards(x, y, { c, n: 9, speed: 950, size: 12 }));
       break;
     case 'T':
       add(0, 0.55, glow(x, y, { c, r: 300 }));
@@ -323,6 +453,82 @@ function recipe(kind, x, y) {
       add(0, 0.45, ring(x, y + 120, { c, r0: 20, r1: 240, w: 4, squash: 0.3 }));
       add(0, 0.6, sparks(x, y + 110, { c, n: 12, speed: 420, grav: 2400, dir: -Math.PI / 2, cone: 2.2, size: 2.5 }));
       break;
+    // ------------------------------------------------ total du tour (le chiffre claque au centre)
+    case 'SC0':
+      add(0, 0.6, ring(x, y + 90, { c, r0: 30, r1: 360, w: 4, squash: 0.28 }));
+      add(0, 0.9, sparks(x, y + 60, { c, n: 16, speed: 300, grav: 2200, dir: -Math.PI / 2, cone: 2.6, size: 2.5 }));
+      break;
+    case 'SC1':
+      add(0, 0.55, glow(x, y, { c, r: 300, a: 0.7 }));
+      add(0, 0.7, ring(x, y, { c, r0: 60, r1: 480, w: 5 }));
+      add(0, 0.8, sparks(x, y, { c, n: 22, speed: 900 }));
+      break;
+    case 'SC2':
+      add(0, 0.65, glow(x, y, { c, r: 380 }));
+      add(0, 0.6, glow(x, y, { c, r: 1100, sx: 1, sy: 0.04, a: 0.7 }));
+      [0, 0.07].forEach((d, i) => add(d, 0.75, ring(x, y, { c, r0: 60, r1: 560 + 120 * i, w: 7 - 3 * i })));
+      add(0, 0.95, sparks(x, y, { c, n: 40, speed: 1200 }));
+      add(0, 0.9, shards(x, y, { c, n: 10, speed: 1000, size: 12 }));
+      break;
+    case 'SC3':
+      add(0, 0.25, flash({ c, a: 0.22 }));
+      add(0, 0.9, glow(x, y, { c, r: 480 }));
+      add(0, 0.85, glow(x, y, { c, r: 1300, sx: 1, sy: 0.05, a: 0.9 }));
+      add(0, 1.2, rays(x, y, { c, n: 18, len: 1000, spread: 0.045, rot: 0.3 }));
+      [0, 0.06, 0.12].forEach((d, i) => add(d, 0.85, ring(x, y, { c: i === 1 ? WHITE : c, r0: 60, r1: 640 + 140 * i, w: 9 - 3 * i })));
+      add(0.1, 0.9, sweep({ c }));
+      add(0, 1.3, sparks(x, y, { c, n: 70, speed: 1500, grav: 600, drag: 2.4, size: 3.4, life: [0.6, 1.3] }));
+      add(0, 1.5, confetti(x, y, { c, n: 50, speed: 1100 }));
+      break;
+    case 'SC4':
+      add(0, 0.3, flash({ c, a: 0.3 }));
+      add(0, 1.0, glow(x, y, { c, r: 560 }));
+      add(0, 1.0, glow(x, y, { c, r: 1400, sx: 1, sy: 0.05 }));
+      add(0, 1.4, rays(x, y, { c, n: 24, len: 1300, spread: 0.05, rot: 0.4 }));
+      [0, 0.06, 0.12].forEach((d, i) => add(d, 0.9, ring(x, y, { c: i === 1 ? WHITE : c, r0: 60, r1: 760 + 160 * i, w: 11 - 3 * i })));
+      add(0, 1.7, flames({ n: 140, height: 560 }));
+      add(0, 1.5, sparks(x, y, { c, n: 90, speed: 1700, grav: 500, drag: 2.2, size: 3.6, life: [0.7, 1.4] }));
+      break;
+    // ------------------------------------------------ moments de la partie
+    case 'BUST':
+      add(0, 0.12, flash({ c: WHITE, a: 0.35 }));
+      add(0.04, 0.6, flash({ c, a: 0.32 }));
+      add(0, 1.35, crack(x, y, { c, n: 11, len: 1100, seed: 7 }));
+      add(0, 0.5, glow(x, y, { c, r: 420 }));
+      add(0, 0.7, ring(x, y, { c, r0: 40, r1: 900, w: 14 }));
+      add(0, 1.2, shards(x, y, { c: [255, 120, 130], n: 34, speed: 1500, size: 22, sides: 4, grav: 1600 }));
+      add(0, 0.9, sparks(x, y, { c, n: 50, speed: 1500, grav: 1400, size: 3 }));
+      break;
+    case 'GAMESHOT':
+      add(0, 0.18, flash({ c: WHITE, a: 0.55 }));
+      add(0.05, 0.7, flash({ c, a: 0.25 }));
+      add(0, 1.3, glow(x, y, { c, r: 640 }));
+      add(0, 1.2, glow(x, y, { c, r: 1500, sx: 1, sy: 0.05 }));
+      add(0, 0.9, glow(x, y, { c, r: 600, sx: 0.05, sy: 1, a: 0.8 }));
+      add(0, 2.0, rays(x, y, { c, n: 26, len: 1500, spread: 0.05, rot: 0.35 }));
+      [0, 0.08, 0.16, 0.3].forEach((d, i) => add(d, 1.0, ring(x, y, { c: i % 2 ? WHITE : c, r0: 60, r1: 900 + 180 * i, w: 16 - 3 * i })));
+      add(0.05, 1.1, sweep({ c, w: 340, a: 0.4 }));
+      add(0, 2.2, confetti(x, y, { c, n: 160, speed: 1700 }));
+      add(0, 1.8, sparks(x, y, { c, n: 120, speed: 1900, grav: 480, drag: 2.0, size: 3.8, life: [0.8, 1.6] }));
+      break;
+    case 'REQUIRE':
+      add(0, 0.9, glow(x, y, { c, r: 330, a: 0.6, rise: 0.2 }));
+      [0, 0.35].forEach((d) => add(d, 0.9, ring(x, y, { c, r0: 80, r1: 520, w: 4, squash: 0.42 })));
+      add(0.05, 0.8, sparks(x, y, { c, n: 18, speed: 700, grav: 300 }));
+      break;
+    case 'ONFIRE':
+      add(0, 0.35, flash({ c, a: 0.22 }));
+      add(0, 1.9, flames({ n: 220, height: 640 }));
+      add(0, 1.2, glow(x, y, { c, r: 520 }));
+      add(0, 1.4, rays(x, 1080, { c, n: 14, len: 1200, spread: 0.06, rot: 0.15 }));
+      add(0, 1.3, sparks(x, 1000, { c: [255, 200, 80], n: 70, speed: 1300, grav: -200, drag: 1.6, dir: -Math.PI / 2, cone: 1.8, life: [0.7, 1.3] }));
+      break;
+    case 'COMBO':
+      add(0, 0.6, glow(x, y, { c, r: 260 }));
+      [[-0.4, 1], [0.5, 1], [2.6, 0.9], [3.5, 0.8]].forEach(([ang, k], i) => add(0.02 * i, 0.4,
+        bolt(x, y, x + Math.cos(ang) * 700 * k, y + Math.sin(ang) * 420 * k, { c, seed: 40 + i })));
+      add(0, 0.7, sparks(x, y, { c, n: 30, speed: 1100 }));
+      break;
     default:
       break;
   }
@@ -330,9 +536,12 @@ function recipe(kind, x, y) {
 }
 
 /** Durée d'un effet (le texte et la secousse s'y calent). */
-export const HIT_DUR = { S: 0.9, D: 1.0, T: 1.05, T20: 1.3, BULL: 1.35, DBULL: 1.65, MISS: 0.85 };
+export const HIT_DUR = { S: 0.9, D: 1.0, T: 1.05, T20: 1.3, BULL: 1.35, DBULL: 1.65, MISS: 0.85,
+  SC0: 1.0, SC1: 1.1, SC2: 1.2, SC3: 1.6, SC4: 1.8, BUST: 1.4, GAMESHOT: 2.3, REQUIRE: 1.3, ONFIRE: 2.0, COMBO: 0.8 };
 // secousse de l'écran : [amplitude en px, durée en s, retard en s]
-const SHAKE = { T: [7, 0.26, 0], T20: [15, 0.42, 0], BULL: [10, 0.32, 0], DBULL: [22, 0.5, 0.18], MISS: [4, 0.2, 0.05] };
+const SHAKE = { S: [2, 0.14, 0], D: [4, 0.2, 0], T: [7, 0.26, 0], T20: [15, 0.42, 0], BULL: [10, 0.32, 0],
+  DBULL: [22, 0.5, 0.18], MISS: [4, 0.2, 0.05], SC3: [8, 0.3, 0], SC4: [12, 0.4, 0], BUST: [24, 0.55, 0],
+  GAMESHOT: [16, 0.5, 0], ONFIRE: [10, 0.6, 0.05], COMBO: [5, 0.2, 0] };
 
 export class HitFx {
   constructor(canvas) {
@@ -394,5 +603,5 @@ export function register(e) {
   return () => engines.delete(e);
 }
 if (typeof window !== 'undefined') {
-  window.__hikariFx = { fxClock, draw: () => engines.forEach((e) => e.draw()) };
+  window.__hikariFx = { fxClock, draw: () => { runPending(); engines.forEach((e) => e.draw()); } };
 }

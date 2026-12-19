@@ -2,10 +2,25 @@
 import { html, cls, FAM_LABEL } from './h.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { onEvents, store } from './net.js';
-import { play, hitSound } from './sound.js';
-import { HitFx, HIT_DUR, register } from './hitfx.js';
+import { play, hitSound, say, hitVoice } from './sound.js';
+import { HitFx, HIT_DUR, register, later } from './hitfx.js';
 
 let seq = 0;
+
+// séries suivies d'un tour à l'autre : tours à 60 et plus par joueur (ON FIRE), triples et bulls du tour
+const streak = new Map();
+const turnCount = { T: 0, BULL: 0 };
+
+// total du tour -> palier d'effet : 0 rien, 1 petit, 2 moyen, 3 beau tour (60+), 4 gros tour (100+)
+function scoreTier(total) {
+  if (total <= 0) return 0;
+  if (total < 40) return 1;
+  if (total < 60) return 2;
+  if (total < 100) return 3;
+  return 4;
+}
+const TIER_SOUND = ['score_none', 'score_low', 'score_mid', 'score_high', 'score_high'];
+const TIER_LABEL = ['', 'CE TOUR', 'CE TOUR', 'BELLE VOLÉE', 'GROS TOUR'];
 
 function playerColor(i) {
   const g = store.state && store.state.game;
@@ -86,7 +101,7 @@ function VideoFx({ cur, onDone, skippable = false }) {
     v.muted = true;
     const p = v.play();
     if (p && p.catch) p.catch(() => onDone(cur.id, true));
-    const guard = setTimeout(() => onDone(cur.id), cur.max || 8000);
+    const guard = later(cur.max || 8000, () => onDone(cur.id));
     return () => clearTimeout(guard);
   }, [cur && cur.id]);
   if (!cur) return null;
@@ -149,7 +164,18 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
     const add = (kind, data, ttl) => {
       const id = ++seq;
       setItems((list) => [...list.filter((x) => !(x.kind === kind && kind !== 'note')), { id, kind, ...data }]);
-      setTimeout(() => setItems((list) => list.filter((x) => x.id !== id)), ttl);
+      later(ttl, () => setItems((list) => list.filter((x) => x.id !== id)));
+    };
+    const drop = (...kinds) => setItems((list) => list.filter((x) => !kinds.includes(x.kind)));
+    const fxAt = (kind, x, y) => { if (hitfx.current) hitfx.current.play(kind, x, y, shakeTarget()); };
+    // l'écran « saute » comme une image vidéo abîmée (BUST)
+    const glitch = () => {
+      const el = shakeTarget();
+      if (!el) return;
+      el.classList.remove('glitch');
+      void el.offsetWidth;
+      el.classList.add('glitch');
+      later(650, () => el.classList.remove('glitch'));
     };
     const burst = (x, y, color, n, speed) => { if (!low && parts.current) parts.current.burst(x, y, color, n, speed); };
     // lance une vidéo si elle existe ; une vidéo plus importante en cours n'est pas interrompue
@@ -170,11 +196,28 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
 
     const off = onEvents((events) => {
       const layout = store.state && store.state.game && store.state.game.layout;
+      const hasAward = events.some((e) => e.type === 'award');
+      const hasCheckout = events.some((e) => e.type === 'checkout');
+      const hasBust = events.some((e) => e.type === 'bust');
       for (const e of events) {
         switch (e.type) {
           case 'hit': {
+            if (e.dart === 0) { turnCount.T = 0; turnCount.BULL = 0; }
             if (e.auto) break;
             hitSound(e.hit);
+            if (!hasBust) hitVoice(e.hit);                 // BUST : l'annonceur ne lit pas la fléchette de trop
+            // deux triples (ou deux bulls) dans le même tour : petit éclair de série
+            if (e.hit.family === 'T' || e.hit.family === 'BULL') {
+              const n = ++turnCount[e.hit.family];
+              if (n >= 2 && !hasAward && !hasCheckout) {
+                const label = `${n} ${e.hit.family === 'T' ? 'TRIPLES' : 'BULLS'}`;
+                later(380, () => {
+                  add('combo', { label }, 1300);
+                  fxAt('COMBO', 1500, 250);
+                  play('combo');
+                });
+              }
+            }
             const h = e.hit;
             const fam = h.family;
             const miss = h.ring === 'MISS';
@@ -191,7 +234,8 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
               const [x, y] = center ? [960, 470] : board ? [1230, 560] : [1110, 470];
               hitfx.current.play(kind, x, y, shakeTarget());
             }
-            if (e.note && e.quality !== 'neutral' || (e.note && layout === 'board')) {
+            // BUST et GAME SHOT ont leur grande animation : pas d'étiquette en double
+            if (!hasBust && !hasCheckout && (e.note && e.quality !== 'neutral' || (e.note && layout === 'board'))) {
               add('note', { text: e.note, tone: e.quality }, 1400);
             }
             break;
@@ -216,24 +260,92 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             break;
           }
           case 'bust':
-            play('bust');
+            streak.set(e.player, 0);
+            later(120, () => {
+              drop('hit', 'veil', 'combo');
+              if (!low) add('veil', { fx: 'BIG' }, 2200);
+              add('bust', {}, 1500);
+              fxAt('BUST', 960, 500);
+              glitch();
+              play('bust');
+            });
+            say(['v_bust'], 200);
             break;
-          case 'turn_end':
-            setTimeout(() => play('turn_end'), 350);
+          case 'checkout': {
+            const g = store.state && store.state.game;
+            const name = g && g.players[e.player] ? g.players[e.player].name : '';
+            later(260, () => {
+              drop('hit', 'veil', 'combo');
+              if (!low) add('veil', { fx: 'BIG' }, 2200);
+              add('gameshot', { final: e.final, name, value: e.value }, 2300);
+              fxAt('GAMESHOT', 960, 470);
+              play('gameshot');
+            });
+            say(e.final ? ['v_gameshot_match', 'v_gameshot'] : ['v_gameshot'], 300);
             break;
+          }
+          case 'turn_end': {
+            if (!e.scoring) {
+              later(350, () => play('turn_end'));
+              break;
+            }
+            if (e.bust || hasCheckout) break;
+            const total = e.total || 0;
+            const run = total >= 60 ? (streak.get(e.player) || 0) + 1 : 0;
+            streak.set(e.player, run);
+            if (hasAward) break;                    // 100 et plus, séries… : la vidéo de l'award prend le relais
+            const tier = scoreTier(total);
+            later(650, () => {
+              if (!low && tier > 0) add('veil', { fx: 'SCORE' }, 1750);
+              add('score', { value: total, tier, label: TIER_LABEL[tier] }, tier >= 3 ? 1700 : 1300);
+              fxAt('SC' + tier, 960, 520);
+              play(TIER_SOUND[tier]);
+            });
+            say(`v_score${total}`, 650);
+            if (run >= 3 && run % 3 === 0) {           // trois beaux tours d'affilée
+              const g = store.state && store.state.game;
+              const p = g && g.players[e.player];
+              later(2000, () => {
+                if (!low) add('veil', { fx: 'BIG' }, 2100);
+                add('onfire', { name: p ? p.name : '', color: p ? p.color : '#ff7a1e' }, 2100);
+                fxAt('ONFIRE', 960, 560);
+                play('onfire');
+              });
+              say('v_onfire', 2050);
+            }
+            break;
+          }
           case 'next_player': {
             const g = store.state && store.state.game;
             const p = g && g.players[e.player];
             if (!p) break;
-            const sub = e.new_leg ? `MANCHE ${e.new_leg}` : e.new_round ? `ROUND ${e.round}` : '';
+            const sub = e.new_leg ? `MANCHE ${e.new_leg}` : e.last_round ? 'DERNIER ROUND' : e.new_round ? `ROUND ${e.round}` : '';
             const banner = () => add('banner', { name: p.name, color: p.color, sub }, 1300);
             const snd = e.new_round ? ['round', 'next'] : 'next';
             const key = showVideo(['next_player'],
               { kind: 'next', prio: 1, color: p.color, big: p.name, small: sub, fallback: banner, max: 4000, sound: snd });
             if (!key) { play(snd); banner(); }
+            drop('score', 'onfire', 'combo', 'require');
+            if (e.new_leg) say([`v_leg${e.new_leg}`, 'v_next'], 350);
+            else if (e.last_round) say(['v_last_round', 'v_next'], 350);
+            else if (e.new_round && e.round > 1) say([`v_round${e.round}`, 'v_next'], 350);
+            else say('v_next', 350);
+            // 01 : score finissable -> « You require 32 », et le chemin conseillé
+            if (e.require) {
+              say(`v_require${e.require}`, 400);
+              later(1100, () => {
+                const gg = store.state && store.state.game;
+                const path = (gg && gg.panel && gg.panel.checkout) || [];
+                if (!low) add('veil', { fx: 'BIG' }, 2400);
+                add('require', { value: e.require, path, color: p.color }, 2600);
+                fxAt('REQUIRE', 960, 470);
+                play('require');
+              });
+            }
             break;
           }
           case 'game_start': {
+            streak.clear();
             const banner = () => add('banner', { name: 'GAME ON', color: '#39e6ff', sub: e.title }, 1300);
             if (!showVideo(['game_start'], { kind: 'start', prio: 2, small: e.title, fallback: banner, max: 6000, sound: 'game_start' })) {
               play('game_start');
@@ -251,13 +363,13 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
               setTimeout(() => burst(400, 400, '#ffcc3d', 70, 18), 500);
               setTimeout(() => burst(1500, 400, '#39e6ff', 70, 18), 900);
             };
-            setTimeout(() => {
+            later(hasCheckout ? 2300 : 900, () => {        // le GAME SHOT se joue d'abord
               if (!showVideo(['winner'], { kind: 'winner', prio: 3, color, big: names || 'FIN', small: sub,
                 fallback: cssWin, max: 9000, sound: 'win' })) {
                 play('win');
                 cssWin();
               }
-            }, 900);
+            });
             break;
           }
           case 'rejected':
@@ -312,6 +424,27 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
         return html`<div key=${it.id} class="banner" style=${`--c:${it.color}`}>${it.sub && html`<small>${it.sub}</small>`}<b>${it.name}</b></div>`;
       }
       if (it.kind === 'award') return html`<${Award} key=${it.id} item=${it} />`;
+      if (it.kind === 'score') {
+        return html`<div key=${it.id} class=${cls('scorepop', 't' + it.tier)} style=${`--total:${it.value}`}>
+          ${it.label && html`<small>${it.label}</small>`}
+          ${it.tier === 0 ? html`<b class="none">NO SCORE</b>` : html`<b class="count" />`}</div>`;
+      }
+      if (it.kind === 'bust') {
+        return html`<div key=${it.id} class="bustpop"><b data-t="BUST">BUST</b><small>LE TOUR NE COMPTE PAS</small></div>`;
+      }
+      if (it.kind === 'gameshot') {
+        return html`<div key=${it.id} class="gameshot">
+          <small>${it.name}</small><b>GAME SHOT</b><em>${it.final ? 'AND THE MATCH' : 'MANCHE GAGNÉE'}</em></div>`;
+      }
+      if (it.kind === 'require') {
+        return html`<div key=${it.id} class="requirepop" style=${`--c:${it.color}`}>
+          <small>YOU REQUIRE</small><b>${it.value}</b>
+          ${it.path && it.path.length ? html`<span class="path">${it.path.map((c) => html`<i>${c}</i>`)}</span>` : null}</div>`;
+      }
+      if (it.kind === 'onfire') {
+        return html`<div key=${it.id} class="onfirepop"><b>ON FIRE</b><small>${it.name}</small></div>`;
+      }
+      if (it.kind === 'combo') return html`<div key=${it.id} class="combopop">${it.label}</div>`;
       return null;
     })}
   </div>`;

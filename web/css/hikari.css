@@ -343,7 +343,8 @@ canvas.hitfx { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 
 /* animations vidéo : au-dessus de l'écran de jeu, sous les fléchettes ; « over » = le noir devient transparent */
 .vfx { position: absolute; inset: 0; z-index: 19; pointer-events: none; animation: vfxin .12s ease-out both; }
-.vfx video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vfx video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.vfx video.on { opacity: 1; }
 .vfx-veil { position: absolute; inset: 0; z-index: 19; pointer-events: none; background: rgba(3, 4, 13, .74);
   animation: vfxin .15s ease-out both; }
 .vfx-veil.vk-next { background: rgba(3, 4, 13, .45); }

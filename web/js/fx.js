@@ -85,11 +85,15 @@ function videoMode(low, kind) {
   return m;
 }
 
+// image d'attente transparente : sinon Android affiche une icône de vidéo avant la première image
+const NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 function VideoFx({ cur, onDone, skippable = false }) {
   const ref = useRef(null);
   const sounded = useRef(0);
   // le son part à la première image affichée (le décodeur du Pi met un instant à démarrer)
   const onPlaying = () => {
+    if (ref.current) ref.current.classList.add('on');          // la vidéo n'apparaît qu'à sa première image
     if (cur && cur.sound && sounded.current !== cur.id) {
       sounded.current = cur.id;
       play(cur.sound);
@@ -112,7 +116,7 @@ function VideoFx({ cur, onDone, skippable = false }) {
   return html`${cur.mode === 'over' && html`<div key=${'v' + cur.id} class=${cls('vfx-veil', 'vk-' + cur.kind)} />`}
   <div key=${cur.id} class=${cls('vfx', cur.mode, 'vk-' + cur.kind, generic && 'gen', skip && 'skip')}
     style=${`--c:${cur.color || '#39e6ff'}`} onPointerDown=${skip ? (e) => { e.stopPropagation(); onDone(cur.id); } : null}>
-    <video ref=${ref} src=${cur.url} muted playsinline disablepictureinpicture preload="auto"
+    <video ref=${ref} src=${cur.url} poster=${NO_POSTER} muted playsinline disablepictureinpicture preload="auto"
       onPlaying=${onPlaying} onEnded=${() => onDone(cur.id)} onError=${() => onDone(cur.id, true)} />
     ${(cur.big || cur.small) && html`<div class="vfx-text">${cur.big && html`<b>${cur.big}</b>`}${cur.small && html`<small>${cur.small}</small>`}</div>`}
     ${skip && html`<div class="vfx-skip">Toucher pour passer</div>`}

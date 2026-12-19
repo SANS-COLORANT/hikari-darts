@@ -14,6 +14,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -94,7 +95,13 @@ public class MainActivity extends Activity implements BtLink.Listener {
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
         web.setWebViewClient(new AssetClient(getAssets()));
-        web.setWebChromeClient(new WebChromeClient());
+        // pas d'icône « vidéo » grise avant la première image d'une animation : affiche par défaut transparente
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public Bitmap getDefaultVideoPoster() {
+                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            }
+        });
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);         // pas de halo quand on glisse au bord
         web.setLongClickable(false);                           // pas de menu ni de vibration à l'appui long
         web.setOnLongClickListener(v -> true);

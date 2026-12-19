@@ -26,6 +26,7 @@ UNIT
   systemctl daemon-reload
   systemctl enable hikari-firstboot.service
   echo "Nouvel essai au prochain démarrage."
+  sync
 }
 
 # Pas encore d'utilisateur (assistant « Welcome to the Raspberry Pi Desktop » pas terminé) :
@@ -38,7 +39,48 @@ if [ -z "$USER_NAME" ]; then
 fi
 USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 
+# Wi-Fi corrigé après coup dans network-config (sur la carte, depuis le PC) : cloud-init ne relit ce fichier
+# qu'au tout premier démarrage, donc on crée nous-mêmes les connexions NetworkManager correspondantes.
+wifi_from_card() {
+  command -v nmcli >/dev/null 2>&1 || return 0
+  [ -f "$BOOT/network-config" ] || return 0
+  python3 - "$BOOT/network-config" <<'PY' | while IFS=$'\t' read -r ssid psk; do
+import sys
+try:
+    import yaml
+    d = yaml.safe_load(open(sys.argv[1], encoding='utf-8')) or {}
+    aps = d['network']['wifis']['wlan0']['access-points'] or {}
+except Exception:
+    sys.exit(0)
+for name, v in aps.items():
+    print('%s\t%s' % (name, (v or {}).get('password', '') or ''))
+PY
+    [ -n "$ssid" ] || continue
+    con="hikari-wifi-$(printf '%s' "$ssid" | md5sum | cut -c1-8)"
+    nmcli connection delete "$con" >/dev/null 2>&1
+    if [ -n "$psk" ]; then
+      nmcli connection add type wifi ifname wlan0 con-name "$con" ssid "$ssid" \
+        wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk" connection.autoconnect yes >/dev/null 2>&1
+    else
+      nmcli connection add type wifi ifname wlan0 con-name "$con" ssid "$ssid" connection.autoconnect yes >/dev/null 2>&1
+    fi && echo "Wi-Fi de la carte enregistré : « $ssid »"
+  done
+  nmcli radio wifi on >/dev/null 2>&1
+}
+
+# Réseaux que le Raspberry voit (pour vérifier le nom exact du partage de connexion de l'iPhone)
+wifi_seen() {
+  command -v nmcli >/dev/null 2>&1 || return 0
+  nmcli device wifi rescan >/dev/null 2>&1
+  sleep 4
+  echo "Wi-Fi visibles : $(nmcli -t -f SSID device wifi list 2>/dev/null | grep -v '^$' | sort -u | sed 's/.*/« & »/' | paste -sd ' ')"
+  sync
+}
+
+wifi_from_card
 echo "Attente d'internet (partage de connexion de l'iPhone allumé, « Maximiser la compatibilité »)…"
+wifi_seen
+sync
 NET=""
 for i in $(seq 1 120); do
   if curl -s --max-time 8 -o /dev/null http://deb.debian.org/ || ping -c1 -W3 deb.debian.org >/dev/null 2>&1; then
@@ -48,7 +90,8 @@ for i in $(seq 1 120); do
   sleep 5
 done
 if [ -z "$NET" ]; then
-  echo "Pas d'internet après 10 minutes : vérifiez le Wi-Fi."
+  echo "Pas d'internet après 10 minutes : vérifiez le Wi-Fi (nom exact, majuscules comprises, et mot de passe)."
+  wifi_seen
   retry_next_boot
   exit 1
 fi

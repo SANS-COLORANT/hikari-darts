@@ -195,7 +195,12 @@ if (-not $hasUser -or -not $hasWifi) {
         # on ecrit les deux variantes (apostrophe droite et typographique), le Raspberry prend celle qui existe.
         $typo = [string][char]0x2019
         $names = New-Object System.Collections.Generic.List[string]
-        foreach ($v in @($ssid, $ssid.Replace("'", $typo), $ssid.Replace($typo, "'"))) { if (-not $names.Contains($v)) { $names.Add($v) } }
+        # les noms de Wi-Fi sont sensibles aux majuscules : « Iphone de… » tapé au lieu de « iPhone de… » ne marcherait pas
+        $bases = @($ssid)
+        if ($ssid -match '^(?i)iphone(.*)$') { $bases += ('iPhone' + $Matches[1]) }
+        foreach ($s0 in $bases) {
+            foreach ($v in @($s0, $s0.Replace("'", $typo), $s0.Replace($typo, "'"))) { if (-not $names.Contains($v)) { $names.Add($v) } }
+        }
         $lines = New-Object System.Collections.Generic.List[string]
         foreach ($l in @('# Ecrit par HIKARI DARTS (preparer-carte-sd), comme la personnalisation de Raspberry Pi Imager.',
                          'network:', '  version: 2', '  wifis:', '    renderer: NetworkManager', '    wlan0:',

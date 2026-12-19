@@ -235,39 +235,25 @@ if ($LASTEXITCODE -ge 8) {
 }
 
 # 3. Carte déjà installée : mise à jour au prochain démarrage, sans clavier.
-#    cloud-init est relancé une fois (option du noyau « cloud-init=enabled » + nouvel identifiant d'instance)
-#    et exécute hikari-maj-carte.sh, qui copie la nouvelle version, l'installe et redémarre.
+#    systemd lance hikari-maj-carte.sh une fois (option systemd.run= de cmdline.txt, que le script retire),
+#    qui copie la nouvelle version, l'installe et redémarre. cloud-init n'est plus utilisé après l'installation.
 $u8 = New-Object System.Text.UTF8Encoding $false
 if (Test-Path -LiteralPath (Join-Path $boot 'hikari-installe.txt')) {
-    $md = Join-Path $boot 'meta-data'
-    $mdText = ''
-    if (Test-Path -LiteralPath $md) { $mdText = [System.IO.File]::ReadAllText($md) }
-    $iid = 'hikari-maj-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-    if ($mdText -match '(?m)^instance_id:') { $mdText = [regex]::Replace($mdText, '(?m)^instance_id:.*$', "instance_id: $iid") }
-    else { $mdText = $mdText.TrimEnd() + "`ninstance_id: $iid`n" }
-    [System.IO.File]::WriteAllText($md, $mdText, $u8)
-    $maj = '  - [systemd-run, --unit=hikari-maj-run, /bin/bash, /boot/firmware/hikari-darts/scripts/hikari-maj-carte.sh]'
-    $out = New-Object System.Collections.Generic.List[string]
-    $added = $false
-    foreach ($l in ([System.IO.File]::ReadAllText($ud) -split "`r?`n")) {
-        if ($l -match '/boot/firmware/hikari-darts/scripts/hikari-') {
-            if (-not $added) { $out.Add($maj); $added = $true }
-        } else { $out.Add($l) }
-        if (-not $added -and $l -match '^runcmd:\s*$') { $out.Add($maj); $added = $true }
-    }
-    if (-not $added) { $out.Add('runcmd:'); $out.Add($maj) }
-    [System.IO.File]::WriteAllText($ud, (($out -join "`n").TrimEnd() + "`n"), $u8)
     $cl = Join-Path $boot 'cmdline.txt'
     $clText = [System.IO.File]::ReadAllText($cl).Trim()
     if ($clText.Length -lt 40 -or $clText -notmatch 'root=') {
         Write-Host '  cmdline.txt de la carte est abime : je n''y touche pas. Dites-le a Claude ou refaites la carte.' -ForegroundColor Red
         exit 1
     }
-    if ($clText -notmatch 'cloud-init=enabled') { [System.IO.File]::WriteAllText($cl, $clText + ' cloud-init=enabled' + "`n", $u8) }
+    $bak = Join-Path $boot 'cmdline.txt.avant-maj'
+    if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $cl -Destination $bak -Force }
+    $clText = [regex]::Replace($clText, ' (systemd\.run(_success_action|_failure_action)?=\S*|cloud-init=enabled)', '')
+    $clText = $clText + ' systemd.run=/boot/firmware/hikari-darts/scripts/hikari-maj-carte.sh' +
+              ' systemd.run_success_action=reboot systemd.run_failure_action=reboot'
+    [System.IO.File]::WriteAllText($cl, $clText + "`n", $u8)
     Write-Host ''
     Write-Host '  Mise a jour prete. Ejectez la carte (clic droit > Ejecter), remettez-la dans le Raspberry' -ForegroundColor Green
-    Write-Host '  et allumez-le : il installe la nouvelle version et redemarre tout seul (2 a 5 minutes).' -ForegroundColor Green
-    Write-Host '  Internet n''est necessaire que si la nouvelle version demande un nouveau paquet.' -ForegroundColor Green
+    Write-Host '  et allumez-le : il installe la nouvelle version et redemarre tout seul (1 a 3 minutes).' -ForegroundColor Green
     Write-Host ''
     exit 0
 }

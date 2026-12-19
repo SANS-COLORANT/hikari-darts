@@ -430,7 +430,7 @@ Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', 
 Sans clavier : éteignez le Raspberry, mettez la carte SD dans le PC et lancez `preparer-carte-sd.bat`
 depuis le dossier de la nouvelle version. Sur une carte déjà installée, il copie la nouvelle version et
 prépare une mise à jour automatique : remettez la carte dans le Raspberry, il l'installe et redémarre
-tout seul (2 à 5 minutes, journal dans `hikari-install.log` sur la carte).
+tout seul (1 à 3 minutes, journal dans `hikari-install.log` sur la carte).
 
 À la main : copiez la nouvelle version dans le dossier `hikari-darts` de la carte SD, puis sur le
 Raspberry `sudo bash /boot/firmware/hikari-darts/scripts/mettre-a-jour.sh`.

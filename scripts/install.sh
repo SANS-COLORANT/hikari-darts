@@ -174,6 +174,21 @@ UNIT
   systemctl enable hikari-hotspot
 fi
 
+echo "== Diagnostic sur la carte SD (hikari-diagnostic.txt, lisible depuis un PC)"
+install -m 755 "$APP_DIR/scripts/hikari-diag.sh" /usr/local/bin/hikari-diag
+cat > /etc/systemd/system/hikari-etat.service <<'UNIT'
+[Unit]
+Description=HIKARI DARTS - diagnostic sur la carte SD (hikari-diagnostic.txt)
+After=hikari.service bluetooth.service
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/hikari-diag 60
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable hikari-etat.service
+
 echo "== Démarrage plus rapide"
 # cloud-init a fini son travail (premier démarrage) : inutile de le relancer à chaque allumage
 [ -d /etc/cloud ] && touch /etc/cloud/cloud-init.disabled

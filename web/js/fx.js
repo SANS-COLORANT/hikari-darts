@@ -169,7 +169,12 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
     if (fx3d.current) {
       fx3d.current.load();
       // film image par image (tools/videos) : la vidéo 3D avance avec l'horloge des effets
-      if (window.__hikariFx) window.__hikariFx.after = () => fx3d.current && fx3d.current.stepManual();
+      if (window.__hikariFx) {
+        window.__hikariFx.after = async () => {
+          if (fx3d.current) await fx3d.current.stepManual();
+          if (window.__hikari3d) window.__hikari3d.frame();          // cible 3D : une image par pas
+        };
+      }
     }
     const unreg = hitfx.current ? register(hitfx.current) : null;
     // l'écran de jeu tremble sous les gros coups (le texte de l'effet, lui, reste stable)
@@ -210,11 +215,24 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
       return found.key;
     };
 
+    // écran « cible 3D » : la fléchette se plante et la caméra plonge d'abord ; le reste du lot
+    // (award, BUST, GAME SHOT, score du tour, vainqueur) suit une seconde après
+    const DEFER3D = new Set(['award', 'bust', 'checkout', 'turn_end', 'game_over']);
     const off = onEvents((events) => {
+      const live3d = window.__hikari3d && events.some((e) => e.type === 'hit' && !e.auto);
+      if (live3d && events.some((e) => DEFER3D.has(e.type))) {
+        const now = events.filter((e) => !DEFER3D.has(e.type));
+        handle(now, events);
+        later(1000, () => handle(events.filter((e) => DEFER3D.has(e.type)), events));
+      } else {
+        handle(events, events);
+      }
+    });
+    function handle(events, all) {
       const layout = store.state && store.state.game && store.state.game.layout;
-      const hasAward = events.some((e) => e.type === 'award');
-      const hasCheckout = events.some((e) => e.type === 'checkout');
-      const hasBust = events.some((e) => e.type === 'bust');
+      const hasAward = all.some((e) => e.type === 'award');
+      const hasCheckout = all.some((e) => e.type === 'checkout');
+      const hasBust = all.some((e) => e.type === 'bust');
       for (const e of events) {
         switch (e.type) {
           case 'hit': {
@@ -225,6 +243,12 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             const miss = h.ring === 'MISS';
             // effet : S, D, T, T20, BULL (simple bull), DBULL (double bull), MISS
             const kind = miss ? 'MISS' : h.code === 'T20' ? 'T20' : h.ring === 'DB' ? 'DBULL' : fam === 'BULL' ? 'BULL' : fam;
+            // écran « cible 3D » : l'effet naît dans la scène (board3d.js) ; ici seulement le son et la voix
+            if (window.__hikari3d) {
+              hitSound(h);
+              if (!hasBust) hitVoice(h);
+              break;
+            }
             // effet 3D disponible : il remplace l'effet dessiné (même voix, son calé sur la vidéo)
             const key3d = !low && !hasBust && !hasCheckout && FX3D_FOR[kind];
             const in3d = key3d && fx3d.current && fx3d.current.play(key3d);
@@ -271,6 +295,7 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             break;
           }
           case 'award': {
+            if (hasCheckout) break;                 // la sortie a son GAME SHOT puis le vainqueur
             const color = e.player != null ? playerColor(e.player) : '#ffcc3d';
             const g = store.state && store.state.game;
             const name = g && e.player != null ? g.players[e.player].name : '';
@@ -311,7 +336,7 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
               fxAt('GAMESHOT', 960, 470);
               play('gameshot');
             });
-            const final = e.final !== undefined ? e.final : events.some((x) => x.type === 'game_over');
+            const final = e.final !== undefined ? e.final : all.some((x) => x.type === 'game_over');
             say(final ? ['v_gameshot_match', 'v_gameshot'] : ['v_gameshot'], 300);
             break;
           }
@@ -448,7 +473,7 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             break;
         }
       }
-    });
+    }
     return () => { off(); if (unreg) unreg(); };
   }, [low]);
 

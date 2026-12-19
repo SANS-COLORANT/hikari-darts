@@ -9,31 +9,11 @@ import { Attract, Menu, Setup } from './screens/menus.js';
 import { Game } from './screens/game.js';
 import { Results, Settings, Profiles, Calibrate, BoardTest, LedMap, LedTest, Power } from './screens/system.js';
 import { Ranking } from './screens/ranking.js';
+import { PREFS, setPref, usePrefs, display } from './prefs.js';
 
 const path = location.pathname.replace(/\/+$/, '');
 const VIEW = path.endsWith('/remote') ? 'remote' : 'borne';
 const params = new URLSearchParams(location.search);
-
-// ------------------------------------------------------------------ préférences de la tablette (gardées sur l'appareil)
-// affichage : auto = écran unique tant qu'aucun écran n'est branché sur la borne ; solo ; duo (avec l'écran du haut)
-// son : auto = la tablette joue les sons quand elle est l'écran unique ; on ; off
-const PREFS = { affichage: 'auto', son: 'auto' };
-try { Object.assign(PREFS, JSON.parse(localStorage.getItem('hikari.tablette') || '{}')); } catch { /* stockage indisponible */ }
-const prefListeners = new Set();
-function setPref(k, v) {
-  PREFS[k] = v;
-  try { localStorage.setItem('hikari.tablette', JSON.stringify(PREFS)); } catch { /* stockage indisponible */ }
-  for (const fn of prefListeners) fn();
-}
-function usePrefs() {
-  const [, set] = useState(0);
-  useEffect(() => {
-    const fn = () => set((x) => x + 1);
-    prefListeners.add(fn);
-    return () => prefListeners.delete(fn);
-  }, []);
-  return PREFS;
-}
 
 /** La tablette est-elle l'écran de jeu (et pas une télécommande à côté d'un écran) ? */
 function isSolo() {
@@ -218,6 +198,14 @@ function Sheet({ onClose }) {
       ${opt('affichage', 'solo', 'Tablette seule', 'Le jeu en plein écran ici')}
       ${opt('affichage', 'duo', 'Avec l’écran du haut', 'La tablette sert de télécommande')}
     </div></div>
+    <div class="sgroup"><h3>Écran de jeu</h3><div class="opts">
+      ${opt('cible', '3d', 'Cible 3D', 'La cible en relief, la caméra suit chaque fléchette')}
+      ${opt('cible', '2d', 'Classique', 'Scores en grand (plus léger pour la tablette)')}
+    </div></div>
+    ${PREFS.cible === '3d' && html`<div class="sgroup"><h3>Effets de la cible 3D</h3><div class="opts">
+      ${opt('theme3d', 'cyber', 'Cyber', 'Disque holographique, pluie de code')}
+      ${opt('theme3d', 'neon', 'Néon HIKARI', 'Anneaux cyan et magenta, étincelles')}
+    </div></div>`}
     <div class="sgroup"><h3>Son de la tablette</h3><div class="opts">
       ${opt('son', 'auto', 'Automatique', 'Actif quand la tablette est l’écran de jeu')}
       ${opt('son', 'on', 'Toujours actif')}
@@ -282,6 +270,7 @@ function App() {
   const pc = st && st.game ? st.game.players[st.game.current].color : '#39e6ff';
   const touch = params.has('controls') || (VIEW === 'borne' && params.get('touch') === '1');
 
+  display.solo = !!solo;
   if (solo) {
     // tablette = écran de jeu : la scène prend tout l'écran, les commandes tactiles sont dans une barre dessous
     const full = playing && playing.mode === 'full';

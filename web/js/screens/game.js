@@ -3,6 +3,8 @@ import { useRef } from 'preact/hooks';
 import { action, hit, store } from '../net.js';
 import { Board, zoneToSegment } from '../board.js';
 import { TopBar, RoundBox, DartSlots, PlayerCards, Rows, nextPlayer, Hearts } from './common.js';
+import { usePrefs, display, hasWebGL } from '../prefs.js';
+import { Game3D } from './game3d.js';
 
 function canClickBoard() {
   return !!(store.info && store.info.hw && store.info.hw.sim);
@@ -214,7 +216,16 @@ export function Game() {
   const st = store.state;
   const game = st.game;
   if (!game) return null;
+  const prefs = usePrefs();
   const color = game.players[game.current].color;
+  // tablette écran unique : la cible 3D (jeux à points ; le cricket et les jeux sur la cible gardent leur tableau)
+  if (display.solo && prefs.cible === '3d' && hasWebGL() && (game.layout === 'x01' || game.layout === 'score')) {
+    return html`<div style=${`--pc:${color}`} class="gamewrap g3dwrap">
+      <${Game3D} game=${game} />
+      ${game.phase !== 'over' && html`<${TurnOver} game=${game} auto=${st.auto_next} />`}
+      <${Pause} st=${st} />
+    </div>`;
+  }
   const View = { x01: X01, cricket: Cricket, board: BoardGame }[game.layout] || ScoreGame;
   return html`<div style=${`--pc:${color}`} class="gamewrap">
     <div class="rail" />

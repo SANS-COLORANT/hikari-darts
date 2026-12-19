@@ -50,7 +50,18 @@ BULL3D = {'item': 5, 'opts': {}, 'script': [
     ('next', 2.4),
     ('hit', 'T20', 1.6), ('hit', 'SB', 2.4), ('hit', 'MISS', 3.0),         # 110 : LOW TON (vidéo)
 ]}
-SCENES = {'partie': PARTIE, 'touches': TOUCHES, 'bull3d': BULL3D}
+# écran « cible 3D » : 301 sortie double, deux joueurs ; effets Cyber, puis Néon, puis Cyber pour la sortie
+CIBLE3D = {'item': 0, 'opts': {'out': 'Double'}, 'players': 2, 'prefs': {'cible': '3d', 'theme3d': 'cyber'}, 'script': [
+    ('wait', 0.6),
+    ('hit', 'T20', 1.7), ('hit', 'T20', 1.7), ('hit', 'T20', 4.2),         # 180
+    ('theme', 'neon'),
+    ('next', 3.2),
+    ('hit', 'S20', 1.5), ('hit', 'D16', 1.7), ('hit', 'SB', 3.6),           # 77
+    ('theme', 'cyber'),
+    ('next', 3.6),                                                          # 121 : you require
+    ('hit', 'T20', 1.7), ('hit', 'S11', 1.5), ('hit', 'DB', 9.5),           # GAME SHOT au double bull
+]}
+SCENES = {'partie': PARTIE, 'touches': TOUCHES, 'bull3d': BULL3D, 'cible3d': CIBLE3D}
 
 STEP = """async (T) => {
   window.__T = T;
@@ -98,8 +109,9 @@ async def configure(scene):
         rows = state()['setup']['rows']
         todo = None
         for i, r in enumerate(rows):
-            if r['kind'] == 'count' and r['value'] != '1':
-                todo = {'t': 'action', 'a': 'left', 'row': i}
+            want = str(scene.get('players', 1))
+            if r['kind'] == 'count' and r['value'] != want:
+                todo = {'t': 'action', 'a': 'left' if int(r['value']) > int(want) else 'right', 'row': i}
             elif r['kind'] == 'opt' and r['key'] in scene['opts'] and r['value'] != scene['opts'][r['key']]:
                 todo = {'t': 'action', 'a': 'right', 'row': i}
             if todo:
@@ -122,6 +134,8 @@ async def main(out, w, h, scene):
         errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and errs.append(m.text))
+        prefs = {'cible': '2d', **scene.get('prefs', {})}                 # les anciennes démos gardent l'écran classique
+        await pg.add_init_script(f"localStorage.setItem('hikari.tablette', {json.dumps(json.dumps(prefs))});")
         await pg.goto(f'http://localhost:{PORT}/remote')
         await pg.wait_for_timeout(1500)
         await configure(scene)
@@ -144,6 +158,9 @@ async def main(out, w, h, scene):
             if step[0] == 'wait':
                 await film(step[1])
                 continue
+            if step[0] == 'theme':
+                await pg.evaluate("(t) => window.__hikariPrefs.setPref('theme3d', t)", step[1])
+                continue
             if step[0] == 'hit':
                 await ws_send([{'t': 'hit', 'seg': step[1]}], 0.05)
             else:
@@ -156,7 +173,7 @@ async def main(out, w, h, scene):
     json.dump({'fps': FPS, 'frames': n, 'sounds': log}, open(f'{out}/sons.json', 'w'), indent=1)
 
 
-# python3 filmer_partie.py DOSSIER LARGEUR HAUTEUR [partie|touches] [N premières étapes, pour un essai]
+# python3 filmer_partie.py DOSSIER LARGEUR HAUTEUR [partie|touches|bull3d|cible3d] [N premières étapes, pour un essai]
 SCENE = dict(SCENES[sys.argv[4] if len(sys.argv) > 4 else 'partie'])
 if len(sys.argv) > 5:
     SCENE['script'] = SCENE['script'][:int(sys.argv[5])]

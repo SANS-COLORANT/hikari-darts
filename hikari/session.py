@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+import os
 import subprocess
 import time
 import uuid
@@ -28,6 +29,8 @@ from .led import scenes
 from .led.mapping import LedMap, format_indices
 from .ranking import BOARDS as RANK_BOARDS, PERIODS as RANK_PERIODS, Rankings
 
+# fin de partie -> écran des résultats (les démos filmées image par image l'allongent : HIKARI_OVER_DELAY)
+OVER_DELAY = float(os.environ.get('HIKARI_OVER_DELAY', 7.0))
 log = logging.getLogger('hikari.session')
 
 SYSTEM_ITEMS = [
@@ -978,7 +981,7 @@ class Session:
             auto = self.settings.get('auto_next') or 0
             if auto and g.phase == 'turn_over' and self.turn_over_at and now - self.turn_over_at >= auto:
                 self.next_player(now)
-            if g.phase == 'over' and self.over_at and now - self.over_at >= 7.0:
+            if g.phase == 'over' and self.over_at and now - self.over_at >= OVER_DELAY:
                 self.show_results()
         if self.screen in ('menu', 'setup', 'settings', 'profiles', 'results', 'ranking') and \
                 now - self.last_activity > 300:

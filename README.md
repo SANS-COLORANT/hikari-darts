@@ -420,6 +420,10 @@ Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', 
   « Bluetooth prêt ». Sinon : `sudo rfkill unblock bluetooth` puis `sudo systemctl restart hikari`.
   La borne réessaie toute seule toutes les 5 s tant que la puce Bluetooth n'est pas prête (cas fréquent
   sur le Pi 3 au démarrage), puis se remet visible si elle cesse de l'être.
+- **Plus de son sur la tablette une fois connectée en Bluetooth** : la tablette envoie son son au
+  Raspberry comme à une enceinte. Sur la tablette : Bluetooth > roue dentée de HIKARI DARTS > coupez
+  « Audio » et « Appels ». Depuis la version du 19/12/2026, l'installation retire ce rôle d'enceinte
+  au Raspberry.
   Sur Android 11 et avant, la localisation du téléphone doit être allumée pour la recherche.
 - **Le Pi plante au démarrage (« Undefined instruction », « emergency.service »)** : alimentation trop
   faible. Utilisez l'alimentation officielle 5,1 V / 2,5 A (micro-USB pour le Pi 3). En attendant,

@@ -80,6 +80,23 @@ echo "== Bluetooth (appli Android)"
 usermod -aG bluetooth "$USER_NAME" 2>/dev/null || true
 rfkill unblock bluetooth 2>/dev/null || true
 systemctl enable bluetooth 2>/dev/null || true
+# La borne n'est pas une enceinte : sans ça, le bureau (PipeWire) annonce le Raspberry comme casque
+# Bluetooth, et la tablette connectée pour l'appli lui envoie tout son son (plus de son sur la tablette).
+WP="$USER_HOME/.config/wireplumber"
+sudo -u "$USER_NAME" mkdir -p "$WP/wireplumber.conf.d" "$WP/bluetooth.lua.d"
+cat > "$WP/wireplumber.conf.d/80-hikari-sans-audio-bluetooth.conf" <<'WPC'
+# HIKARI DARTS : pas de son Bluetooth sur la borne (WirePlumber 0.5, Trixie)
+wireplumber.profiles = {
+  main = {
+    monitor.bluez = disabled
+  }
+}
+WPC
+cat > "$WP/bluetooth.lua.d/80-hikari-sans-audio-bluetooth.lua" <<'WPL'
+-- HIKARI DARTS : pas de son Bluetooth sur la borne (WirePlumber 0.4, Bookworm)
+bluez_monitor.enabled = false
+WPL
+chown -R "$USER_NAME:$USER_NAME" "$USER_HOME/.config/wireplumber"
 
 echo "== Configuration"
 if [ ! -f "$APP_DIR/config/hardware.ini" ]; then

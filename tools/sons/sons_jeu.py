@@ -148,8 +148,27 @@ def s_combo():
     return finish(m, 0.55, wet=0.2, seconds=1.2)
 
 
+def s_fx_bull():
+    """Effet 3D BULL (web/fx3d/bull.mp4) : l'emblème fonce vers la caméra (souffle 0 à 0,16 s), choc à
+    l'image 5 (0,167 s), anneau métallique et scintillement pendant qu'il tourne, aspiration finale."""
+    m = Bus(1.6)
+    HIT = 5 / 30
+    m.add(whoosh(0.2, seed=281, f0=400, f1=4500, width=0.5), 0.0, 0.35, pan=lin(0.2, -0.2, 0.2))
+    m.add(impact(seed=282, weight=1.3), HIT, 0.75)
+    m.add(sub_drop(80, 34, 0.6, 0.08), HIT, 0.5)
+    m.add(G.brass_chord([55, 62, 67, 71], 0.35, attack=0.008, bright=1.25), HIT, 0.24)
+    m.add(cymbal(1.2, seed=283), HIT, 0.14)
+    for k, n in enumerate((84, 91, 96, 100, 103)):
+        m.add(glock(note(n), 0.7), HIT + 0.08 + 0.045 * k, 0.1, pan=-0.5 + 0.25 * k)
+    m.add(shimmer(0.9, seed=284), HIT + 0.1, 0.12)
+    m.add(whoosh(0.22, seed=285, f0=5000, f1=900, width=0.4), 1.1, 0.12)     # l'emblème se ramasse et part
+    m.add(ping(note(103), 0.6, 0.6), 1.3, 0.12)
+    return finish(m, 0.8, wet=0.24, seconds=1.8)
+
+
 SOUNDS = {'score_none': s_score_none, 'score_low': s_score_low, 'score_mid': s_score_mid, 'score_high': s_score_high,
-          'bust': s_bust, 'gameshot': s_gameshot, 'require': s_require, 'onfire': s_onfire, 'combo': s_combo}
+          'bust': s_bust, 'gameshot': s_gameshot, 'require': s_require, 'onfire': s_onfire, 'combo': s_combo,
+          'fx_bull': s_fx_bull}
 
 
 def main():

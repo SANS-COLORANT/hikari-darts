@@ -43,7 +43,14 @@ TOUCHES = {'item': 5, 'opts': {}, 'script': [
     ('next', 2.4),
     ('hit', 'MISS', 1.0), ('hit', 'MISS', 1.0), ('hit', 'MISS', 2.4),      # NO SCORE
 ]}
-SCENES = {'partie': PARTIE, 'touches': TOUCHES}
+# effet 3D BULL (pilote) : simple bull en 3D, au milieu de touches dessinées
+BULL3D = {'item': 5, 'opts': {}, 'script': [
+    ('wait', 0.4),
+    ('hit', 'S20', 1.3), ('hit', 'SB', 2.4), ('hit', 'S5', 3.2),           # 75 : beau tour
+    ('next', 2.4),
+    ('hit', 'T20', 1.6), ('hit', 'SB', 2.4), ('hit', 'MISS', 3.0),         # 110 : LOW TON (vidéo)
+]}
+SCENES = {'partie': PARTIE, 'touches': TOUCHES, 'bull3d': BULL3D}
 
 STEP = """async (T) => {
   window.__T = T;
@@ -67,6 +74,7 @@ STEP = """async (T) => {
     }
   }
   await Promise.all(waits);
+  if (window.__hikariFx.after) await window.__hikariFx.after();     // effets 3D (fx3d.js)
 }"""
 
 
@@ -106,7 +114,8 @@ async def main(out, w, h, scene):
     n = 0
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome',
-                                    args=['--no-proxy-server', '--autoplay-policy=no-user-gesture-required'])
+                                    args=['--no-proxy-server', '--autoplay-policy=no-user-gesture-required',
+                                          '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         pg = await b.new_page(viewport={'width': w, 'height': h}, has_touch=True)
         # vidéos : jamais lues en temps réel, on les avance image par image
         await pg.add_init_script("HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };")

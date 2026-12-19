@@ -541,7 +541,9 @@ export const HIT_DUR = { S: 0.9, D: 1.0, T: 1.05, T20: 1.3, BULL: 1.35, DBULL: 1
 // secousse de l'écran : [amplitude en px, durée en s, retard en s]
 const SHAKE = { S: [2, 0.14, 0], D: [4, 0.2, 0], T: [7, 0.26, 0], T20: [15, 0.42, 0], BULL: [10, 0.32, 0],
   DBULL: [22, 0.5, 0.18], MISS: [4, 0.2, 0.05], SC3: [8, 0.3, 0], SC4: [12, 0.4, 0], BUST: [24, 0.55, 0],
-  GAMESHOT: [16, 0.5, 0], ONFIRE: [10, 0.6, 0.05], COMBO: [5, 0.2, 0] };
+  GAMESHOT: [16, 0.5, 0], ONFIRE: [10, 0.6, 0.05], COMBO: [5, 0.2, 0],
+  // effets 3D (fx3d.js) : seulement la secousse, calée sur le choc de la vidéo (image 5)
+  FX3D_BULL: [14, 0.45, 0.15] };
 
 export class HitFx {
   constructor(canvas) {

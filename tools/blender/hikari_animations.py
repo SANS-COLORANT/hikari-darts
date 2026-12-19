@@ -20,8 +20,20 @@ sys.path.insert(0, HERE)
 
 import hk_scenes  # noqa: E402
 import hk_board  # noqa: E402
+import hk_fx3d  # noqa: E402
 
 hk_scenes.SCENES.update(hk_board.SCENES)   # cible réaliste (scènes premium)
+hk_scenes.SCENES.update(hk_fx3d.SCENES)    # effets 3D transparents joués par-dessus le jeu (PNG RGBA)
+
+
+def rgba_output(sc):
+    """Scènes à fond transparent : PNG RGBA au lieu de JPEG."""
+    im = sc.render.image_settings
+    im.file_format = 'PNG'
+    im.color_mode = 'RGBA'
+    im.color_depth = '8'
+    im.compression = 15
+    return '.png'
 
 IMAGES = 'images3'   # dossier des images du rendu (images/, images2/ = rendus précédents)
 
@@ -43,9 +55,10 @@ def preview(name, frames, quality):
         pass
     im.file_format = 'JPEG'
     im.quality = 92
+    ext = rgba_output(sc) if sc.get('rgba') else '.jpg'
     for fr in frames:
         sc.frame_set(fr)
-        sc.render.filepath = os.path.join(out, f'{name}_{fr:03d}.jpg')
+        sc.render.filepath = os.path.join(out, f'{name}_{fr:03d}{ext}')
         t0 = time.time()
         bpy.ops.render.render(write_still=True)
         log(f'apercu {name} {fr} {time.time() - t0:.1f}s gpu={sc.get("gpu")}')
@@ -67,10 +80,13 @@ def render(name, quality):
     gentle(sc)
     folder = os.path.join(HERE, IMAGES, name)
     set_frames_output(sc, folder)
+    ext = rgba_output(sc) if sc.get('rgba') else '.jpg'
     sc.render.use_overwrite = True
     sc.render.use_placeholder = False
     todo = [fr for fr in range(sc.frame_start, sc.frame_end + 1)
-            if not (os.path.exists(os.path.join(folder, f'{fr:04d}.jpg')) and os.path.getsize(os.path.join(folder, f'{fr:04d}.jpg')) > 0)]
+            if not (os.path.exists(os.path.join(folder, f'{fr:04d}{ext}')) and os.path.getsize(os.path.join(folder, f'{fr:04d}{ext}')) > 0)]
+    if sc.get('rgba') and todo and todo[0] > sc.frame_start:   # particules : on resimule depuis le début
+        todo = list(range(sc.frame_start, sc.frame_end + 1))
     if not todo:
         log(f'deja fait {name}')
         return

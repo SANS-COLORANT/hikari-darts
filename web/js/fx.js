@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { onEvents, store } from './net.js';
 import { play, hitSound, say, hitVoice } from './sound.js';
 import { HitFx, HIT_DUR, register, later } from './hitfx.js';
+import { Fx3D } from './fx3d.js';
+
+// touches qui ont leur effet 3D (vidéo Blender par-dessus le jeu) : genre d'effet -> clé de fx3d.js
+const FX3D_FOR = { BULL: 'BULL' };
 
 let seq = 0;
 
@@ -142,6 +146,8 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
   const canvas = useRef(null);
   const parts = useRef(null);
   const hitCanvas = useRef(null);
+  const fx3dCanvas = useRef(null);
+  const fx3d = useRef(null);
   const hitfx = useRef(null);
   const overlay = useRef(null);
 
@@ -159,6 +165,12 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
   useEffect(() => {
     if (canvas.current) parts.current = new Particles(canvas.current);
     hitfx.current = !low && hitCanvas.current ? new HitFx(hitCanvas.current) : null;
+    fx3d.current = !low && fx3dCanvas.current ? new Fx3D(fx3dCanvas.current) : null;
+    if (fx3d.current) {
+      fx3d.current.load();
+      // film image par image (tools/videos) : la vidéo 3D avance avec l'horloge des effets
+      if (window.__hikariFx) window.__hikariFx.after = () => fx3d.current && fx3d.current.stepManual();
+    }
     const unreg = hitfx.current ? register(hitfx.current) : null;
     // l'écran de jeu tremble sous les gros coups (le texte de l'effet, lui, reste stable)
     const shakeTarget = () => {
@@ -208,8 +220,23 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
           case 'hit': {
             if (e.dart === 0) { turnCount.T = 0; turnCount.BULL = 0; }
             if (e.auto) break;
-            hitSound(e.hit);
-            if (!hasBust) hitVoice(e.hit);                 // BUST : l'annonceur ne lit pas la fléchette de trop
+            const h = e.hit;
+            const fam = h.family;
+            const miss = h.ring === 'MISS';
+            // effet : S, D, T, T20, BULL (simple bull), DBULL (double bull), MISS
+            const kind = miss ? 'MISS' : h.code === 'T20' ? 'T20' : h.ring === 'DB' ? 'DBULL' : fam === 'BULL' ? 'BULL' : fam;
+            // effet 3D disponible : il remplace l'effet dessiné (même voix, son calé sur la vidéo)
+            const key3d = !low && !hasBust && !hasCheckout && FX3D_FOR[kind];
+            const in3d = key3d && fx3d.current && fx3d.current.play(key3d);
+            if (in3d) {
+              play([`fx_${key3d.toLowerCase()}`, `hit_${kind.toLowerCase()}`]);
+              drop('hit', 'veil');
+              add('veil', { fx: 'SCORE' }, 1400);
+              if (hitfx.current) hitfx.current.play(`FX3D_${key3d}`, 960, 470, shakeTarget());
+            } else {
+              hitSound(h);
+            }
+            if (!hasBust) hitVoice(h);                     // BUST : l'annonceur ne lit pas la fléchette de trop
             // deux triples (ou deux bulls) dans le même tour : petit éclair de série
             if (e.hit.family === 'T' || e.hit.family === 'BULL') {
               const n = ++turnCount[e.hit.family];
@@ -222,11 +249,10 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
                 });
               }
             }
-            const h = e.hit;
-            const fam = h.family;
-            const miss = h.ring === 'MISS';
-            // effet : S, D, T, T20, BULL (simple bull), DBULL (double bull), MISS
-            const kind = miss ? 'MISS' : h.code === 'T20' ? 'T20' : h.ring === 'DB' ? 'DBULL' : fam === 'BULL' ? 'BULL' : fam;
+            if (in3d) {
+              if (!hasBust && !hasCheckout && e.note && e.quality !== 'neutral') add('note', { text: e.note, tone: e.quality }, 1400);
+              break;
+            }
             const center = kind === 'T20' || kind === 'BULL' || kind === 'DBULL';
             const big = miss ? 'MISS' : kind === 'T20' ? 'T20' : fam === 'BULL' ? 'BULL' : String(h.number);
             const small = { T20: 'TRIPLE 20', BULL: 'SIMPLE BULL', DBULL: 'DOUBLE BULL', MISS: '' }[kind] ?? FAM_LABEL[fam];
@@ -429,6 +455,7 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
   return html`<${VideoFx} cur=${video} onDone=${videoDone} skippable=${skippable} /><div class="overlay" ref=${overlay}>
     ${items.filter((it) => it.kind === 'veil').map((it) => html`<div key=${it.id} class=${cls('hitveil', 'v-' + it.fx)} />`)}
     ${!low && html`<canvas class="hitfx" ref=${hitCanvas} width="1920" height="1080" />`}
+    ${!low && html`<canvas class="fx3d" ref=${fx3dCanvas} width="1280" height="720" />`}
     <canvas class="particles" ref=${canvas} width="1920" height="1080" />
     ${items.map((it) => {
       if (it.kind === 'hit') {

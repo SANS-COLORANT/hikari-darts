@@ -142,6 +142,9 @@ Wants=bluetooth.service
 [Service]
 User=$USER_NAME
 WorkingDirectory=$APP_DIR
+# Raspberry Pi OS peut garder le Bluetooth bloqué (rfkill) d'un démarrage à l'autre : on le débloque
+# à chaque lancement (le « + » exécute cette ligne en root)
+ExecStartPre=+-/usr/sbin/rfkill unblock bluetooth
 ExecStart=$APP_DIR/.venv/bin/python -m hikari
 Restart=always
 RestartSec=2

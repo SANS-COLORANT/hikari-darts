@@ -88,7 +88,27 @@ fi
 sudo -u "$USER_NAME" mkdir -p "$APP_DIR/data/sounds"
 usermod -aG gpio,spi,audio,video "$USER_NAME" 2>/dev/null || true
 
-if [ "$LEDS" = 1 ]; then
+# La matrice occupe-t-elle les GPIO du SPI (7 à 11) ? C'est le cas de la carte directe ED310 :
+# le SPI doit alors rester coupé, sinon le noyau garde GPIO 7 et 8 et la matrice ne démarre pas.
+MATRIX_ON_SPI=0
+if python3 - "$APP_DIR/config/hardware.ini" <<'PY'
+import configparser, sys
+cp = configparser.ConfigParser(inline_comment_prefixes=('#', ';'), interpolation=None)
+cp.read(sys.argv[1], encoding='utf-8')
+pins = set()
+for key in ('lines', 'columns'):
+    pins |= {int(x) for x in cp.get('matrix', key, fallback='').replace(';', ',').split(',') if x.strip().isdigit()}
+sys.exit(0 if pins & {7, 8, 9, 10, 11} else 1)
+PY
+then MATRIX_ON_SPI=1; fi
+CFG="$BOOT/config.txt"
+if [ "$MATRIX_ON_SPI" = 1 ] && grep -q '^dtparam=spi=on' "$CFG"; then
+  echo "== SPI coupé : la matrice de la cible utilise GPIO 7 à 11"
+  cp -n "$CFG" "$CFG.avant-hikari" 2>/dev/null || true
+  sed -i '/^dtparam=spi=on/d' "$CFG"
+fi
+
+if [ "$LEDS" = 1 ] && [ "$MATRIX_ON_SPI" = 0 ]; then
   echo "== SPI pour les LED (GPIO 10)"
   CFG="$BOOT/config.txt"; CMD="$BOOT/cmdline.txt"
   cp -n "$CFG" "$CFG.avant-hikari" 2>/dev/null || true

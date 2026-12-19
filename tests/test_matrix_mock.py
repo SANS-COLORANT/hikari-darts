@@ -74,3 +74,16 @@ def test_matrix_finds_every_column():
     time.sleep(0.1)
     m.stop()
     assert got == expected
+
+
+def test_preset_carte_directe_ed310():
+    """Carte directe ED310 : 20 GPIO distincts, aucun conflit avec les LED (GPIO 12), codes sans ambiguïté."""
+    from pathlib import Path
+    from hikari.config import load_hardware
+    hw = load_hardware(Path(__file__).resolve().parent.parent / 'config' / 'presets' / 'ed310-carte-directe.ini')
+    lines, cols = hw['matrix']['lines'], hw['matrix']['columns']
+    assert sorted(lines + cols) == sorted({2, 3, 4, 17, 27, 22, 23, 24, 10, 9, 25, 11, 8, 7, 5, 6, 13, 16, 26, 20})
+    assert hw['leds']['gpio'] == 12 and 12 not in lines + cols
+    assert not any(v.isdigit() for v in hw['buttons'].values())     # aucun bouton GPIO sur les pins de la matrice
+    codes = [f'{l}{c}' for l in lines for c in cols]
+    assert len(set(codes)) == len(codes) == 100

@@ -48,6 +48,31 @@ T() { timeout 15 "$@" 2>&1; }
 } > "$BOOT/hikari-diagnostic-avant-maj.txt" 2>&1
 sync
 
+# Réglages du câblage posés à la racine de la carte (hikari-reglages.ini) : ils remplacent config/hardware.ini.
+if [ -f "$BOOT/hikari-reglages.ini" ] && [ -n "$USER_NAME" ]; then
+  mkdir -p "$APP/config" "$APP/data"
+  OLD="$APP/config/hardware.ini"
+  # autres GPIO pour la matrice : les codes appris avec l'ancien câblage ne veulent plus rien dire
+  if [ -f "$APP/data/keys.ini" ] && ! python3 - "$OLD" "$BOOT/hikari-reglages.ini" <<'PY'
+import configparser, sys
+def pins(path):
+    cp = configparser.ConfigParser(inline_comment_prefixes=('#', ';'), interpolation=None)
+    cp.read(path, encoding='utf-8')
+    return [cp.get('matrix', k, fallback='').replace(' ', '') for k in ('lines', 'columns')]
+sys.exit(0 if pins(sys.argv[1]) == pins(sys.argv[2]) else 1)
+PY
+  then
+    mv -f "$APP/data/keys.ini" "$APP/data/keys.ini.ancien-cablage"
+    echo "Calibration de l'ancien câblage mise de côté (data/keys.ini.ancien-cablage) : recalibrez la cible."
+  fi
+  [ -f "$OLD" ] && cp -f "$OLD" "$OLD.avant-reglages"
+  cp -f "$BOOT/hikari-reglages.ini" "$OLD"
+  chown -R "$USER_NAME:$USER_NAME" "$APP/config" "$APP/data" 2>/dev/null
+  mv -f "$BOOT/hikari-reglages.ini" "$BOOT/hikari-reglages.ini.applique"
+  echo "Réglages hikari-reglages.ini appliqués (ancien fichier : config/hardware.ini.avant-reglages)."
+  sync
+fi
+
 # mettre-a-jour.sh copie la version de la carte (réglages et données gardés), installe ce qui manque
 # (internet seulement si un paquet manque) et redémarre.
 bash "$BOOT/hikari-darts/scripts/mettre-a-jour.sh" || echo "=== Échec de la mise à jour (voir ci-dessus)."

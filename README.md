@@ -425,6 +425,15 @@ Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', 
   faible. Utilisez l'alimentation officielle 5,1 V / 2,5 A (micro-USB pour le Pi 3). En attendant,
   `arm_freq=600` dans `config.txt` limite la consommation.
 
+## Carte directe ED310 (PCB de la cible)
+
+Avec la carte directe, les nappes de la membrane arrivent sur d'autres GPIO que le plan de câblage
+de `hardware.example.ini`, et les LED sur GPIO 12. Utilisez le préréglage
+`config/presets/ed310-carte-directe.ini` : copiez-le à la racine de la carte SD sous le nom
+`hikari-reglages.ini`, puis lancez `preparer-carte-sd.bat`. Au démarrage suivant, le Raspberry
+l'installe comme `config/hardware.ini`, coupe le SPI (GPIO 7 à 11 servent à la matrice) et met de côté
+l'ancienne calibration. Recalibrez ensuite la cible (Système > Calibrer la cible).
+
 ## Mettre à jour
 
 Sans clavier : éteignez le Raspberry, mettez la carte SD dans le PC et lancez `preparer-carte-sd.bat`

@@ -235,7 +235,7 @@ if ($LASTEXITCODE -ge 8) {
 }
 
 # 3. Carte déjà installée : mise à jour au prochain démarrage, sans clavier.
-#    systemd lance hikari-maj-carte.sh une fois (option systemd.run= de cmdline.txt, que le script retire),
+#    systemd lance hikari-maj-carte.sh une fois (options systemd.run= et systemd.unit= de cmdline.txt, que le script retire),
 #    qui copie la nouvelle version, l'installe et redémarre. cloud-init n'est plus utilisé après l'installation.
 $u8 = New-Object System.Text.UTF8Encoding $false
 if (Test-Path -LiteralPath (Join-Path $boot 'hikari-installe.txt')) {
@@ -247,9 +247,11 @@ if (Test-Path -LiteralPath (Join-Path $boot 'hikari-installe.txt')) {
     }
     $bak = Join-Path $boot 'cmdline.txt.avant-maj'
     if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $cl -Destination $bak -Force }
-    $clText = [regex]::Replace($clText, ' (systemd\.run(_success_action|_failure_action)?=\S*|cloud-init=enabled)', '')
+    $clText = [regex]::Replace($clText, ' (systemd\.run(_success_action|_failure_action)?=\S*|systemd\.unit=kernel-command-line\.target|cloud-init=enabled)', '')
+    # systemd.unit= est indispensable : l'installation a réglé le démarrage sur le bureau (graphical.target),
+    # ce qui passe avant la cible créée par systemd.run (même réglage que Raspberry Pi Imager).
     $clText = $clText + ' systemd.run=/boot/firmware/hikari-darts/scripts/hikari-maj-carte.sh' +
-              ' systemd.run_success_action=reboot systemd.run_failure_action=reboot'
+              ' systemd.run_success_action=reboot systemd.run_failure_action=reboot systemd.unit=kernel-command-line.target'
     [System.IO.File]::WriteAllText($cl, $clText + "`n", $u8)
     Write-Host ''
     Write-Host '  Mise a jour prete. Ejectez la carte (clic droit > Ejecter), remettez-la dans le Raspberry' -ForegroundColor Green

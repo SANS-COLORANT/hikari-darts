@@ -418,6 +418,8 @@ Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', 
   d'accueil donne l'adresse.
 - **L'appli Android ne trouve pas la borne** : `journalctl -u hikari | grep -i bluetooth` doit afficher
   « Bluetooth prêt ». Sinon : `sudo rfkill unblock bluetooth` puis `sudo systemctl restart hikari`.
+  La borne réessaie toute seule toutes les 5 s tant que la puce Bluetooth n'est pas prête (cas fréquent
+  sur le Pi 3 au démarrage), puis se remet visible si elle cesse de l'être.
   Sur Android 11 et avant, la localisation du téléphone doit être allumée pour la recherche.
 - **Le Pi plante au démarrage (« Undefined instruction », « emergency.service »)** : alimentation trop
   faible. Utilisez l'alimentation officielle 5,1 V / 2,5 A (micro-USB pour le Pi 3). En attendant,
@@ -425,9 +427,13 @@ Ajoutez-la dans `GAMES` et `PRESETS` (`games/__init__.py`). `self.led('ripple', 
 
 ## Mettre à jour
 
-1. Sur le PC, copiez la nouvelle version dans le dossier `hikari-darts` de la carte SD
-   (la partition qui s'ouvre sous Windows).
-2. Sur le Raspberry : `sudo bash /boot/firmware/hikari-darts/scripts/mettre-a-jour.sh`
+Sans clavier : éteignez le Raspberry, mettez la carte SD dans le PC et lancez `preparer-carte-sd.bat`
+depuis le dossier de la nouvelle version. Sur une carte déjà installée, il copie la nouvelle version et
+prépare une mise à jour automatique : remettez la carte dans le Raspberry, il l'installe et redémarre
+tout seul (2 à 5 minutes, journal dans `hikari-install.log` sur la carte).
+
+À la main : copiez la nouvelle version dans le dossier `hikari-darts` de la carte SD, puis sur le
+Raspberry `sudo bash /boot/firmware/hikari-darts/scripts/mettre-a-jour.sh`.
 
 Vos réglages (`config/hardware.ini`) et données (`data/` : calibration, LED, profils, sons) sont gardés.
 Internet n'est nécessaire que si la nouvelle version demande un nouveau paquet.

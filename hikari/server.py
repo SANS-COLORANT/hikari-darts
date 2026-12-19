@@ -336,7 +336,7 @@ def build_app(args) -> web.Application:
         if BT['enabled'] and not args.sim:
             from .bt.bridge import BluetoothBridge
             app['bt'] = BluetoothBridge(hub, name=BT['name'], channel=BT['channel'])
-            app['tasks'].append(loop.create_task(app['bt'].start()))
+            app['tasks'].append(loop.create_task(app['bt'].run()))
         log.info('HIKARI DARTS %s prêt : %s', __version__, ', '.join(lan_urls(hub.port)))
 
     async def on_stop(app):

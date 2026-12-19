@@ -294,6 +294,26 @@ def test_bridge_against_fake_bluez():
         await asyncio.sleep(0.3)
         assert not bridge.clients
         await bridge.stop()
+
+        # Pi 3 : la puce Bluetooth (hciuart) arrive après le serveur. run() réessaie jusqu'à la trouver,
+        # puis la remet visible si elle cesse de l'être.
+        fake.unexport('/org/bluez/hci0')
+        late = Adapter()
+        bridge2 = BluetoothBridge(app['hub'], name='HIKARI DARTS', channel=22, bus_address=address)
+        task = asyncio.ensure_future(bridge2.run(retry=0.1, check=0.1))
+        await asyncio.sleep(0.4)
+        assert not bridge2.ready
+        fake.export('/org/bluez/hci0', late)
+        for _ in range(40):
+            await asyncio.sleep(0.05)
+            if bridge2.ready:
+                break
+        assert bridge2.ready and late.v['Discoverable'] and late.v['Powered'] and late.v['Alias'] == 'HIKARI DARTS'
+        late.v['Discoverable'] = False               # quelqu'un (ou bluetoothd) l'a rendue invisible
+        await asyncio.sleep(0.4)
+        assert late.v['Discoverable']
+        task.cancel()
+        await bridge2.stop()
         fake.disconnect()
 
     try:

@@ -225,10 +225,48 @@ class BluetoothBridge:
                 return path
         return None
 
-    async def start(self):
+    async def run(self, retry=5.0, check=20.0):
+        """Démarre le Bluetooth puis le garde visible. Sur un Pi 3, l'adaptateur (hciuart) apparaît souvent
+        quelques secondes après le serveur, et bluetoothd peut redémarrer : on réessaie sans fin."""
+        if not HAVE_DBUS:
+            log.warning('Bluetooth désactivé : installez dbus-fast (sudo apt install python3-dbus-fast)')
+            return
+        waiting = False
+        while True:
+            if not self.ready:
+                if await self.start(quiet=waiting):
+                    waiting = False
+                elif not waiting:
+                    log.warning('Bluetooth pas encore prêt : nouvel essai toutes les %g s', retry)
+                    waiting = True
+            else:
+                A = 'org.bluez.Adapter1'
+                try:
+                    if not await self._get(self.adapter, A, 'Powered'):
+                        await self._set(self.adapter, A, 'Powered', 'b', True)
+                    if not await self._get(self.adapter, A, 'Discoverable'):
+                        await self._set(self.adapter, A, 'Discoverable', 'b', True)
+                        log.info('Bluetooth : de nouveau visible')
+                except Exception as e:
+                    log.warning('Bluetooth perdu (%s) : on le relance', e)
+                    self._drop_bus()
+            await asyncio.sleep(check if self.ready else retry)
+
+    def _drop_bus(self):
+        self.ready = False
+        if self.bus is not None:
+            try:
+                self.bus.disconnect()
+            except Exception:
+                pass
+            self.bus = None
+
+    async def start(self, quiet=False):
         if not HAVE_DBUS:
             log.warning('Bluetooth désactivé : installez dbus-fast (sudo apt install python3-dbus-fast)')
             return False
+        warn = log.debug if quiet else log.warning
+        self._drop_bus()                         # nouvel essai : connexion D-Bus neuve
         try:
             if self.bus_address:
                 self.bus = await MessageBus(bus_address=self.bus_address, negotiate_unix_fd=True).connect()
@@ -236,13 +274,15 @@ class BluetoothBridge:
                 self.bus = await MessageBus(bus_type=BusType.SYSTEM, negotiate_unix_fd=True).connect()
             self.adapter = await self._find_adapter()
             if not self.adapter:
-                log.warning('Bluetooth : aucun adaptateur trouvé (service bluetooth arrêté ?)')
+                warn('Bluetooth : aucun adaptateur trouvé (service bluetooth arrêté, ou puce pas encore prête)')
+                self._drop_bus()
                 return False
             A = 'org.bluez.Adapter1'
             try:
                 await self._set(self.adapter, A, 'Powered', 'b', True)
             except Exception as e:
-                log.warning('Bluetooth : impossible d\'allumer l\'adaptateur (%s). Essayez : sudo rfkill unblock bluetooth', e)
+                warn('Bluetooth : impossible d\'allumer l\'adaptateur (%s). Essayez : sudo rfkill unblock bluetooth', e)
+                self._drop_bus()
                 return False
             await self._set(self.adapter, A, 'Alias', 's', self.name)
             for prop, sig, val in (('DiscoverableTimeout', 'u', 0), ('PairableTimeout', 'u', 0),
@@ -273,7 +313,11 @@ class BluetoothBridge:
             log.info('Bluetooth prêt : « %s », profil série canal %s', self.name, self.channel)
             return True
         except Exception:
-            log.exception('Bluetooth indisponible')
+            if quiet:
+                log.debug('Bluetooth indisponible', exc_info=True)
+            else:
+                log.exception('Bluetooth indisponible')
+            self._drop_bus()
             return False
 
     async def stop(self):

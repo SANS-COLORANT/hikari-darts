@@ -19,7 +19,7 @@ PORT = 8099
 FPS = 30
 
 # partie de démonstration : 301, sortie double, un joueur
-SCRIPT = [
+PARTIE = {'item': 0, 'opts': {'out': 'Double'}, 'script': [
     ('wait', 0.8),
     ('hit', 'T20', 1.3), ('hit', 'S19', 0.9), ('hit', 'S20', 3.0),          # 99 : beau tour
     ('next', 4.0),
@@ -30,7 +30,20 @@ SCRIPT = [
     ('hit', 'T20', 2.4),                                                    # BUST
     ('next', 4.4),
     ('hit', 'D10', 9.5),                                                    # GAME SHOT, AND THE MATCH, vainqueur
-]
+]}
+
+# toutes les touches : Count-Up, un joueur (simple, double, triple, triple 20, bull, double bull, raté)
+TOUCHES = {'item': 5, 'opts': {}, 'script': [
+    ('wait', 0.6),
+    ('hit', 'S20', 1.3), ('hit', 'D16', 1.4), ('hit', 'T5', 3.2),          # 67 : beau tour
+    ('next', 2.4),
+    ('hit', 'T20', 1.6), ('hit', 'SB', 1.7), ('hit', 'S1', 3.0),            # 111 : LOW TON (vidéo 3D)
+    ('next', 2.6),
+    ('hit', 'DB', 2.0), ('hit', 'MISS', 1.1), ('hit', 'MISS', 2.6),        # 50
+    ('next', 2.4),
+    ('hit', 'MISS', 1.0), ('hit', 'MISS', 1.0), ('hit', 'MISS', 2.4),      # NO SCORE
+]}
+SCENES = {'partie': PARTIE, 'touches': TOUCHES}
 
 STEP = """async (T) => {
   window.__T = T;
@@ -65,7 +78,30 @@ async def ws_send(msgs, gap=0.3):
             await asyncio.sleep(gap)
 
 
-async def main(out, w, h):
+def state():
+    import urllib.request
+    return json.load(urllib.request.urlopen(f'http://localhost:{PORT}/api/state'))
+
+
+async def configure(scene):
+    """Menu -> jeu choisi, options voulues, un seul joueur."""
+    await ws_send([{'t': 'action', 'a': 'ok'}, {'t': 'action', 'a': 'ok', 'cat': 0, 'item': scene['item']}], 0.4)
+    for _ in range(12):
+        rows = state()['setup']['rows']
+        todo = None
+        for i, r in enumerate(rows):
+            if r['kind'] == 'count' and r['value'] != '1':
+                todo = {'t': 'action', 'a': 'left', 'row': i}
+            elif r['kind'] == 'opt' and r['key'] in scene['opts'] and r['value'] != scene['opts'][r['key']]:
+                todo = {'t': 'action', 'a': 'right', 'row': i}
+            if todo:
+                break
+        if not todo:
+            return
+        await ws_send([todo], 0.3)
+
+
+async def main(out, w, h, scene):
     os.makedirs(out, exist_ok=True)
     n = 0
     async with async_playwright() as p:
@@ -79,9 +115,7 @@ async def main(out, w, h):
         pg.on('console', lambda m: m.type == 'error' and errs.append(m.text))
         await pg.goto(f'http://localhost:{PORT}/remote')
         await pg.wait_for_timeout(1500)
-        # 301 (premier jeu), sortie double, un joueur, puis on commence
-        await ws_send([{'t': 'action', 'a': 'ok'}, {'t': 'action', 'a': 'ok', 'cat': 0, 'item': 0},
-                       {'t': 'action', 'a': 'right', 'row': 1}, {'t': 'action', 'a': 'left', 'row': 5}], 0.4)
+        await configure(scene)
         await pg.wait_for_timeout(600)
         await pg.evaluate("() => { window.__T = 0; const c = window.__hikariFx.fxClock; c.manual = true; c.now = () => window.__T; }")
         await ws_send([{'t': 'action', 'a': 'ok', 'row': 99}], 0.1)
@@ -97,7 +131,7 @@ async def main(out, w, h):
                 T += 1 / FPS
 
         await film(4.0)                                           # GAME ON (vidéo de début de partie)
-        for step in SCRIPT:
+        for step in scene['script']:
             if step[0] == 'wait':
                 await film(step[1])
                 continue
@@ -113,6 +147,8 @@ async def main(out, w, h):
     json.dump({'fps': FPS, 'frames': n, 'sounds': log}, open(f'{out}/sons.json', 'w'), indent=1)
 
 
-if len(sys.argv) > 4:                       # essai rapide : seulement les N premières étapes
-    SCRIPT = SCRIPT[:int(sys.argv[4])]
-asyncio.run(main(sys.argv[1], int(sys.argv[2]), int(sys.argv[3])))
+# python3 filmer_partie.py DOSSIER LARGEUR HAUTEUR [partie|touches] [N premières étapes, pour un essai]
+SCENE = dict(SCENES[sys.argv[4] if len(sys.argv) > 4 else 'partie'])
+if len(sys.argv) > 5:
+    SCENE['script'] = SCENE['script'][:int(sys.argv[5])]
+asyncio.run(main(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), SCENE))

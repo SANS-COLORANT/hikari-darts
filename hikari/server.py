@@ -56,6 +56,18 @@ def lan_urls(port: int) -> list[str]:
     return urls
 
 
+def embedded_sounds() -> dict:
+    """Sons fournis (web/sounds) seulement : la liste web/sounds/liste.json, embarquée dans l'APK, en est
+    la copie (l'appli trouve ses sons même si le Raspberry a une version plus ancienne)."""
+    out = {}
+    for f in sorted((WEB / 'sounds').iterdir()):
+        if f.suffix.lower() in SOUND_EXT:
+            name = f.stem.lower()
+            key = name.rsplit('_', 1)[0] if name.rsplit('_', 1)[-1].isdigit() and '_' in name else name
+            out.setdefault(key, []).append('/static/sounds/' + f.name)
+    return out
+
+
 def list_sounds() -> dict:
     """Sons enregistrés disponibles : web/sounds (fournis) puis data/sounds (les vôtres, prioritaires)."""
     out = {}

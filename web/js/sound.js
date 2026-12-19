@@ -65,23 +65,37 @@ async function loadBuffer(url, lazy = false) {
   return p;
 }
 
+// Sons fournis avec l'appli (web/sounds/liste.json) : l'APK trouve ses voix et ses sons même si le
+// Raspberry a une version plus ancienne. Ceux que le Raspberry annonce (et vos sons perso) passent avant.
+let embedded = null;
+const embeddedReady = fetch('/static/sounds/liste.json')
+  .then((r) => (r.ok ? r.json() : null)).then((j) => { embedded = j; }).catch(() => {});
+
+function soundMap() {
+  const s = store.info && store.info.sounds;
+  if (!embedded) return s || null;
+  return s ? { ...embedded, ...s } : embedded;
+}
+
 /** Charge et décode à l'avance les sons fournis (tablette : le son d'un award part avec sa vidéo). */
 let preloaded = false;
 export function preloadAll() {
-  const s = store.info && store.info.sounds;
-  if (preloaded || !s || !ac()) return;
+  if (preloaded || !(store.info && store.info.sounds) || !ac()) return;
   preloaded = true;
-  const urls = Object.entries(s).filter(([k]) => !LAZY.test(k)).map(([, v]) => v).flat();
-  let i = 0;
-  const step = () => {                       // un par un, sans bloquer l'affichage
-    if (i >= urls.length) return;
-    loadBuffer(urls[i++]).then(() => setTimeout(step, 30));
-  };
-  step();
+  embeddedReady.then(() => {
+    const s = soundMap() || {};
+    const urls = Object.entries(s).filter(([k]) => !LAZY.test(k)).map(([, v]) => v).flat();
+    let i = 0;
+    const step = () => {                       // un par un, sans bloquer l'affichage
+      if (i >= urls.length) return;
+      loadBuffer(urls[i++]).then(() => setTimeout(step, 30));
+    };
+    step();
+  });
 }
 
 function fileFor(key) {
-  const s = store.info && store.info.sounds;
+  const s = soundMap();
   if (!s) return null;
   const list = s[key.toLowerCase()];
   if (!list || !list.length) return null;

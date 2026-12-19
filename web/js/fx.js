@@ -281,19 +281,23 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             later(260, () => {
               drop('hit', 'veil', 'combo');
               if (!low) add('veil', { fx: 'BIG' }, 2200);
-              add('gameshot', { final: e.final, name, value: e.value }, 2300);
+              add('gameshot', { final, name, value: e.value }, 2300);
               fxAt('GAMESHOT', 960, 470);
               play('gameshot');
             });
-            say(e.final ? ['v_gameshot_match', 'v_gameshot'] : ['v_gameshot'], 300);
+            const final = e.final !== undefined ? e.final : events.some((x) => x.type === 'game_over');
+            say(final ? ['v_gameshot_match', 'v_gameshot'] : ['v_gameshot'], 300);
             break;
           }
           case 'turn_end': {
-            if (!e.scoring) {
+            const gm = store.state && store.state.game;
+            // Raspberry pas encore à jour : on déduit du jeu en cours (01 et Count-Up lisent le total)
+            const scoring = e.scoring !== undefined ? e.scoring : !!(gm && (gm.id === 'x01' || gm.id === 'countup'));
+            if (!scoring) {
               later(350, () => play('turn_end'));
               break;
             }
-            if (e.bust || hasCheckout) break;
+            if (e.bust || hasBust || hasCheckout) break;
             const total = e.total || 0;
             const run = total >= 60 ? (streak.get(e.player) || 0) + 1 : 0;
             streak.set(e.player, run);
@@ -323,7 +327,9 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             const g = store.state && store.state.game;
             const p = g && g.players[e.player];
             if (!p) break;
-            const sub = e.new_leg ? `MANCHE ${e.new_leg}` : e.last_round ? 'DERNIER ROUND' : e.new_round ? `ROUND ${e.round}` : '';
+            const gm = store.state && store.state.game;
+            const lastRound = e.last_round !== undefined ? e.last_round : !!(gm && gm.max_rounds && e.round >= gm.max_rounds);
+            const sub = e.new_leg ? `MANCHE ${e.new_leg}` : lastRound ? 'DERNIER ROUND' : e.new_round ? `ROUND ${e.round}` : '';
             const banner = () => add('banner', { name: p.name, color: p.color, sub }, 1300);
             const snd = e.new_round ? ['round', 'next'] : 'next';
             const key = showVideo(['next_player'],
@@ -331,17 +337,23 @@ export function FxLayer({ low = false, onVideo = null, skippable = false }) {
             if (!key) { play(snd); banner(); }
             drop('score', 'onfire', 'combo', 'require');
             if (e.new_leg) say([`v_leg${e.new_leg}`, 'v_next'], 350);
-            else if (e.last_round) say(['v_last_round', 'v_next'], 350);
+            else if (lastRound) say(['v_last_round', 'v_next'], 350);
             else if (e.new_round && e.round > 1) say([`v_round${e.round}`, 'v_next'], 350);
             else say('v_next', 350);
-            // 01 : score finissable -> « You require 32 », et le chemin conseillé
-            if (e.require) {
-              say(`v_require${e.require}`, 400);
+            // 01 : score finissable -> « You require 32 », et le chemin conseillé.
+            // Raspberry pas encore à jour : le score du joueur et le chemin viennent de l'état de la partie.
+            let require = e.require;
+            if (require === undefined && gm && gm.id === 'x01' && gm.panel && (gm.panel.checkout || []).length) {
+              const pl = gm.players[e.player];
+              require = pl ? pl.score : undefined;
+            }
+            if (require) {
+              say(`v_require${require}`, 400);
               later(1100, () => {
                 const gg = store.state && store.state.game;
                 const path = (gg && gg.panel && gg.panel.checkout) || [];
                 if (!low) add('veil', { fx: 'BIG' }, 2400);
-                add('require', { value: e.require, path, color: p.color }, 2600);
+                add('require', { value: require, path, color: p.color }, 2600);
                 fxAt('REQUIRE', 960, 470);
                 play('require');
               });
